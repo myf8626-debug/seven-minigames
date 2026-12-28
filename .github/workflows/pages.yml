@@ -1,0 +1,33 @@
+name: Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Restore the two original recordings
+        run: |
+          cat media/yudu.[0-9][0-9] > www/yudu/play.mp4
+          echo "59076bf8e22c8e28c81ebdcea8d7701145ec072c5a11359fe6cd747c09150efa  www/yudu/play.mp4" | sha256sum --check
+          cat media/shadow-fair.[0-9][0-9] > www/shadow-fair/play.mp4
+          echo "8111748fa2e2902ecfdc11fef7d52cdc9bb1922ebc74e121e2f85d8436d8f8dc  www/shadow-fair/play.mp4" | sha256sum --check
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: www
+      - uses: actions/deploy-pages@v4
+        id: publish

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>雪夜邮路</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		
+	<link rel="icon" href="data:,"><link rel="license" href="Godot-NOTICES.txt"><link rel="license" href="NotoSansSC-OFL.txt">
+<style>#status{background:radial-gradient(ellipse at center,#223658,#0e172d);color:#ffe9ac;font-family:system-ui,sans-serif}#status:before{content:"雪夜邮路";font-weight:bold;font-size:clamp(28px,6vw,65px);letter-spacing:.1em}#status:after{content:"正在加载邮路　·　请使用电脑键鼠游玩";font-size:14px;margin-top:22px}#status-progress{accent-color:#eeac51;max-width:60%;bottom:30%;height:6px}#status-splash{display:none}</style></head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<section id="postcard" aria-label="雪夜邮路主页"><div class="letter"><div class="stitch"><div class="from">北境邮政　/　冬季邮班</div><div class="stamp"><b>✦</b>雪 夜<br>FROST</div>
+<h1>雪夜邮路</h1><p>三封信，八枚邮戳。<br>转动路牌，让小狐狸把信送到亮灯的木屋。</p>
+<button id="getmail" type="button" disabled>正在装信…</button><small>鼠标旋转路牌　·　Z 撤回　·　H 提示</small></div></div></section>
+<style>
+#postcard{font:500 min(1.5vw,2.6vh)/1.65 'Microsoft YaHei',sans-serif;inset:0;display:grid;place-items:center;position:fixed;z-index:9;background:linear-gradient(0deg,#07173283,#10243918);color:#15283b}
+#postcard[hidden]{display:none}.letter{padding:.53em;background:repeating-linear-gradient(129deg,#bc4c3d 0 1.35em,#fee9c1 1.35em 2.68em,#215578 2.68em 4em,#fee9c1 4em 5.35em);box-shadow:0 1.8em 3.3em #040d1fb3;transform:rotate(-1deg)}
+.stitch{width:26.8em;background:linear-gradient(115deg,#fff7de,#f3e5c6);padding:1.65em 2em 1.5em;position:relative}.stamp{font:700 .62em/1.26 monospace;text-align:center;padding:.5em .8em .7em;border:.25em dotted #ae4430;color:#ae4430;position:absolute;top:2em;right:2.6em;transform:rotate(7deg)}.stamp b{display:block;font-size:2em}
+.from{font-weight:bold;color:#955039;font-size:.8em;letter-spacing:.16em}.stitch h1{font:900 3em/1.2 'Microsoft YaHei',sans-serif;letter-spacing:.08em;margin:.36em 0 .14em}.stitch p{margin:.6em 0 1.2em;font-size:1em}
+#getmail{font:700 1em/1.5 inherit;font-family:inherit;font-size:1em;color:#fff7df;cursor:pointer;padding:.6em 1.7em;border:none;background:#ad402f;box-shadow:0 .24em #742e28}
+#getmail:disabled{cursor:wait;background:#406179;box-shadow:none}#getmail:enabled:hover{background:#962d22}.stitch small{display:block;font-size:.71em;color:#485563;margin-top:1.35em}
+</style>
+<script>
+const front=document.querySelector("#postcard"),mail=document.querySelector("#getmail");
+function startPost(){if(mail.disabled)return;front.hidden=true;document.getElementById("canvas").focus()}
+mail.onclick=startPost;
+window.addEventListener("keydown",e=>{if(front.hidden)return;e.stopImmediatePropagation();e.preventDefault();if(!e.repeat&&(e.code==="Enter"||e.code==="Space"))startPost()},true);
+window.armPost=()=>{mail.disabled=false;mail.textContent="接下第一封信　→"};
+</script><script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":67048,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {front.hidden=true;
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');setTimeout(window.armPost,280);
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+

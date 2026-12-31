@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>别擦掉我！ · 纸兽花园</title>
+<style>*{margin:0;cursor:none;touch-action:none;user-select:none}body{height:100dvh;overflow:hidden;display:grid;place-items:center;background:repeating-linear-gradient(135deg,#132042 0 13px,#172752 13px 26px)}canvas{width:min(100vw,177.777778dvh);aspect-ratio:16/9;box-shadow:0 18px 50px #050a26a6}output{position:absolute;color:#fff9e8;font:20px sans-serif;background:#172752}</style>
+<canvas width="1920" height="1080" aria-label="别擦掉我！中文涂鸦游戏"></canvas><output>正在装订涂鸦本…</output>
+<script>const statusBar=document.querySelector('output');let fatal=false;window.addEventListener('error',e=>{fatal=true;statusBar.textContent='纸页加载出错，请检查同目录文件并刷新。 '+(e.message||e.target.src)+' '+(e.lineno||'')},true)</script>
+<script src="ink.js"></script><script src="print.js"></script><script src="bloom.js"></script><script src="binding.js"></script><script src="planck.min.js"></script><script src="station.js"></script><script src="workshop.js"></script><script src="game.js"></script></html>

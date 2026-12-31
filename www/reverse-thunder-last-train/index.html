@@ -1,0 +1,708 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>逆雷 / 港区救援行动</title>
+<style>*{margin:0}body{background:#02060a;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,177.77778vh);height:auto;touch-action:none;outline:none}</style>
+<canvas width="1920" height="1080" aria-label="逆雷 港区救援行动"></canvas>
+<script>
+"use strict";
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false}),dt=1/120,PI=Math.PI,T=PI*2,{cos,sin,abs,sqrt,min,max,floor,round,atan2,hypot}=Math;
+let voices=0,voiceTime=0,c=ctx,down={},press={},release={},click=null,acc=0,last=0,P={},S={},G={scene:'home',chapter:0,t:0,total:0},prev={},time=0,alpha=1,paused=false,mute=false,nosave=false,fx=[],cache=new Map(),audio,bus,filter,noise,slow=0,shake=0;
+const clip=(x,l=0,h=1)=>max(l,min(h,x)),mix=(x,y,t)=>x+(y-x)*t,smooth=v=>clip(v)**2*(3-2*clip(v)),near=(a,b,r)=>abs(a-b)<r,rand=n=>((sin(n*717.31)*43758.55)%1+1)%1,sg=Math.sign,
+held=k=>!!down[k],hit=k=>!!press[k],up=k=>!!release[k],axis=()=>+held('d')-held('a'),vert=()=>+held('s')-held(' '),dir=()=>+hit('d')-hit('a'),ok=()=>hit('enter')||hit(' '),tap=(x,y,w,h)=>click&&click.x>=x&&click.x<x+w&&click.y>=y&&click.y<y+h;
+function flush(){press={};release={};click=null}
+function clearKeys(){flush();down={}}
+function key(e){let k=e.key.toLowerCase();return ({arrowleft:'a',arrowright:'d',arrowdown:'s',arrowup:'w'})[k]||k}
+addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey)return;e.preventDefault();let k=key(e);if(e.repeat||down[k])return;if(k=='m'){mute=!mute;volume();return}if(G.scene=='home'&&!shop&&!modal&&['q','enter',' '].includes(k))unlock();down[k]=press[k]=true});
+addEventListener('keyup',e=>{let k=key(e);if(down[k])release[k]=true;delete down[k]});
+canvas.onpointerdown=e=>{let b=canvas.getBoundingClientRect();click={x:(e.clientX-b.left)*1600/b.width,y:(e.clientY-b.top)*900/b.height};if(G.scene=='home'&&!shop&&!modal&&(tap(795,109,723,114)||tap(1054,780,451,84)))unlock()};
+function pause(v){paused=v;clearKeys();last=0;acc=0;volume()}
+function blurGame(){pause(playable()||paused)}
+addEventListener('blur',blurGame);document.addEventListener('visibilitychange',()=>{if(document.hidden)blurGame();last=0});
+function unlock(){try{if(!audio){audio=new AudioContext();bus=audio.createGain();filter=audio.createBiquadFilter();filter.frequency.value=15000;bus.connect(filter).connect(audio.createDynamicsCompressor()).connect(audio.destination);noise=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);let data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=2*Math.random()-1;volume()}audio.resume()}catch{}}
+function volume(){if(bus)bus.gain.value=paused||mute?0:.34}
+function tone(f,d=.15,type='sine',v=.32,end=f,delay=0,pan=0){if(!audio||paused||mute)return;if(audio.currentTime-voiceTime>.05){voiceTime=audio.currentTime;voices=0}if(++voices>18)return;let a=audio,t=a.currentTime+delay,o=type=='noise'?a.createBufferSource():a.createOscillator(),g=a.createGain(),p=a.createStereoPanner();if(type=='noise'){o.buffer=noise;let l=a.createBiquadFilter();l.frequency.value=f;o.connect(l).connect(g)}else{o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(max(end,10),t+d);o.connect(g)}g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.001,t+d);p.pan.value=pan;g.connect(p).connect(bus);o.start(t);o.stop(t+d+.02)}
+function sound(k){switch(k){
+case 'bell':[308,621,815,1234,1591].forEach((n,i)=>tone(n,2.7-i*.4,'sine',.63/(1+i)));break;
+case 'hook':tone(1210,.24);tone(1250,.26);break;
+case 'dash':tone(610,.38,'noise',.64);tone(56,.34,'sawtooth',.24,204);break;
+case 'bolt':tone(3110,.17,'noise');tone(124,.94,'triangle',.86,23,.08);tone(520,.82,'noise',.85,10,.08);break;
+case 'click':tone(1890,.055,'square',.1);tone(167,.19,'sine',.62,54,.048);break;
+default:tone(933,.22,'noise',.35);tone(145,.32,'triangle',.72,28)}}
+function echo(i,pan=0,long=3){tone(422,i==long?.63:.17,'sine',.62,406,0,pan)}
+const game={get run(){return G},get room(){return S},get player(){return P},get archive(){return save},get paused(){return paused}};
+function snapshot(){prev={x:P.x,y:P.y,cam:S.cam,ang:P.ang,sx:S.sx,sy:S.sy,dist:S.dist,cx:S.cx,cy:S.cy}}
+function ip(n,v){return Number.isFinite(prev[n])?mix(prev[n],v,alpha):v}
+function frame(now){requestAnimationFrame(frame);if(!last)last=now;acc+=clip((now-last)/1000,0,.15);last=now;
+while(acc>=dt){acc-=dt;snapshot();if(!document.hidden)tick(dt);flush()}alpha=clip(acc/dt);draw()}
+const ink='#08131f',cyan='#61f3ff',gold='#ffbb34',white='#f3f3e0',red='#ff4a37',green='#71ffb7',steel=['#e4f6f6','#7194aa','#30475d'],bronze=['#ffe9ab','#d78539','#713a23'],dark=['#64839a','#294359','#122036'],paint=[['#fff098','#ffb316','#be590c'],['#ffaf82','#ef4931','#902033'],['#e6ffff','#53ddea','#3178be'],['#f4c7ff','#aa63e9','#4c3589'],['#fffdf0','#e2ded1','#8d5845']];
+function at(x,y,r,s,h,fn){c.save();c.translate(x,y);if(r)c.rotate(r);c.scale(s,h);fn();c.restore()}
+function fade(a,fn){if(a<=0)return;c.save();c.globalAlpha*=clip(a);fn();c.restore()}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function grad(x,y,u,v,...cols){let g=c.createLinearGradient(x,y,u,v);cols.forEach((f,i)=>g.addColorStop(i/(cols.length-1),f));return g}
+function path(a,close=false){c.beginPath();c.moveTo(a[0],a[1]);for(let i=2;i<a.length;i+=2)c.lineTo(a[i],a[i+1]);if(close)c.closePath()}
+function line(a,f,w=2,dash){path(a);stroke(f,w,dash)}
+function stroke(f,w,dash){if(dash)c.setLineDash(dash);c.strokeStyle=f;c.lineWidth=w;c.stroke();if(dash)c.setLineDash([])}
+function poly(a,f,b,w=2){path(a,true);c.fillStyle=f;c.fill();if(b)stroke(b,w)}
+function cut(x,y,w,h,f,b,n=10){poly([x+n,y,x+w,y,x+w,y+h-n,x+w-n,y+h,x,y+h,x,y+n],f,b)}
+function oval(x,y,r,h,f,b,w=2,a=0,e=T){if(!(r>0&&h>0))return;c.beginPath();c.ellipse(x,y,r,h,0,a,e);if(f){c.fillStyle=f;c.fill()}if(b)stroke(b,w)}
+function dot(x,y,r,f,b,w){oval(x,y,r,r,f,b,w)}
+function glow(x,y,r,f,a=.5){let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,f);g.addColorStop(1,f+'00');fade(a,()=>box(x-r,y-r,2*r,2*r,g))}
+function txt(s,x,y,z=22,f=white,align='left',weight=700,width=1560){c.font=weight+' '+z+'px "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';c.textBaseline='middle';c.textAlign=align;c.fillStyle=f;c.fillText(s,x,y,width)}
+function mid(s,x,y,z,f,w){txt(s,x,y,z,f,'center',800,w)}
+function print(s,x,y,z=20,f=white,bg=ink){let w=[...s].reduce((a,b)=>a+(b.charCodeAt(0)>127?z:z*.65),26);cut(x-w/2,y-z*.86,w,z*1.72,bg,f,7);mid(s,x,y+1,z,f,w-12)}
+function meter(x,y,w,h,t,f=cyan){box(x-2,y-2,w+4,h+4,'#030c16');box(x,y,w,h,'#39516a');box(x,y,w*clip(t),h,f)}
+function art(k,w,h,x,y,fn,s=1){let a=cache.get(k);if(!a){a=document.createElement('canvas');a.width=w*s;a.height=h*s;let b=c;c=a.getContext('2d');c.scale(s,s);c.lineJoin='round';fn();c=b;cache.set(k,a)}c.drawImage(a,x,y,w,h)}
+function plate(a,p=steel,w=4){let ys=a.filter((_,i)=>i%2),l=min(...ys),h=max(...ys);poly(a,ink,ink,w+2);poly(a,grad(0,l,0,h,...p),p[2],1.6);line(a.slice(0,6),'#f1ffffbe',1.9);line(a.slice(-4),'#0715279c',2)}
+function riv(x,y,r=4){dot(x,y,r,ink);dot(x,y,r*.68,'#aa7345');dot(x-r*.17,y-r*.24,r*.36,'#fff1b9')}
+function joint(x,y,r=12){dot(x,y,r+2,ink);dot(x,y,r,grad(x,y-r,x,y+r,...steel));dot(x,y,r*.77,ink);dot(x,y,r*.55,'#875234',gold,1.4);riv(x,y,r*.34)}
+function gear(x,y,r,angle=0,n=14,f='#567689'){at(x,y,angle,1,1,()=>{let a=[];for(let i=0;i<n*4;i++){let u=i*T/(4*n),b=r*(i%4<2?1:.87);a.push(b*cos(u),b*sin(u))}poly(a,f,ink,3);dot(0,0,r*.69,ink,'#afbec1',1.5);for(let i=0;i<3;i++){let u=i*PI/3;line([-cos(u)*r*.72,-sin(u)*r*.72,cos(u)*r*.72,sin(u)*r*.72],f,r*.15)}joint(0,0,r*.33)})}
+function chain(x,y,u,v){let n=max(1,round(hypot(x-u,y-v)/19));at(x,y,atan2(v-y,u-x),1,1,()=>{for(let i=0;i<n;i++){let a=(i+.5)*hypot(x-u,y-v)/n,b=i%2?4:8;oval(a,0,13,b,ink,ink,6);oval(a,0,13,b,null,i%2?'#536f82':'#a4bdc7',4)}})}
+function pipe(a,w=12){line(a,ink,w+5);line(a,'#a36136',w);line(a.map((v,i)=>v-(i%2?w*.24:1)),'#ffe6a7',max(1,w*.17))}
+function rod(x,y,u,v,w){line([x,y,u,v],ink,w+6);line([x,y,u,v],'#718fa0',w);line([x,y,u,v],'#d1e4e5',w*.42);line([x,y,mix(x,u,.59),mix(y,v,.59)],'#1b3044',w+2)}
+function stripe(x,y,w,h){box(x,y,w,h,gold);for(let i=0;i<w-h;i+=h*1.35)poly([x+i,y+h,x+i+h*.55,y,x+i+h*1.12,y,x+i+h*.57,y+h],ink)}
+function ring(x,y,r=27,f=cyan){glow(x,y,r*2,f,.27);dot(x,y,r,'#071426bf',ink,9);dot(x,y,r,null,f,4);oval(x,y,r*.7,r*.7,null,f,2,time*2,time*2+4.5);for(let i of [-1,1])line([x+i*(r+8),y,x+i*(r-5),y],f,4)}
+function lamp(x,y,f,r=6){glow(x,y,r*5,f);dot(x,y,r,f,ink,1.8);dot(x-1,y-1,r*.42,white)}
+function burst(x,y,f=gold,n=12,p=200){if(!isFinite(x+y))return;for(let i=0;i<n;i++){let a=Math.random()*T,v=Math.random()*p;fx.push({x,y,vx:v*cos(a),vy:v*sin(a)-.44*p,f,t:.28+Math.random()*.51,r:2+Math.random()*5})}}
+function impact(x,y,f=gold,p=8){shake=p;burst(x,y,f,28,360);sound('hit')}
+function particles(){for(let b of fx)fade(b.t*3,()=>line([b.x,b.y,b.x-b.vx*.035,b.y-b.vy*.035],b.f,b.r))}
+
+
+// 装甲和港口绘图
+function robot(x,y,face=1,scale=1,p={},skin=save.color,mod=backup?.save.mod??save.mod){
+let col=paint[skin],ride=p.ride,air=p.ground===false&&!ride,walk=p.walk||0,move=p.moving&&!air&&!ride,bend=(p.land||0)*24+(p.heavy?15:0)+(move?abs(sin(walk))*6:0)+2*sin(time*3),hip=-99+bend,fire=p.flash>0,boost=p.dash>0;
+at(x,y,p.tilt||0,scale*face,scale,()=>{
+function leg(i){let back=i<0,u=walk+(back?PI:0),ph=(u/T%1+1)%1,ank=ride?i*37:air?i*29-13:move?(ph<.5?34-ph*136:-34+smooth((ph-.5)*2)*68)+i*10:i*(p.heavy||p.braced?44:30),ay=ride?-12:air?-33+i*11:-12-(move&&ph>.5?-sin(ph*T)*23:0),hx=i*15-6,dx=ank-hx,dy=ay-hip,d=hypot(dx,dy),m=sqrt(max(1,54**2-d*d/4)),kx=(ank+hx)/2+dy*m/d,ky=(ay+hip)/2-dx*m/d;
+rod(hx,hip, kx,ky,24);rod(kx-8,ky,ank-9,ay,18);at(ank,ay,-atan2(kx-ank,ay-ky)*-1,1,1,()=>{plate([-19,-33,-12,-46,14,-44,21,-32,14,-6,-13,-3],back?dark:col);cut(-11,-33,18,17,ink,'#a0b2b2',3);line([-8,-27,4,-27],gold,3);riv(12,-14)});
+joint(kx,ky,16);joint(ank,ay,10);at(ank,ay,air?.24*i:0,1,1,()=>{plate([-20,-3,7,-8,27,1,29,9,-23,9],back?dark:steel);box(-24,7,55,6,ink);line([-17,9,20,9],gold,2)})}
+leg(-1);
+at(-32,hip-43,.14,1,1,()=>{if(mod==1||mod==3)for(let i=0;i<3;i++)at(-10,i*13,mod==3&&air&&held(' ')?i*.24-.15:.78-i*.26,1,1,()=>{let w=mod==1?66:113;plate([-w,-8,-17,-12,0,3,-34,8],mod==1?['#bcffef','#20d5b2','#12515b']:['#fff399','#ff8227','#81240c']);line([-w+10,-6,-27,-4],white,2)});
+plate([-26,-29,4,-39,18,-29,15,28,-18,33,-29,19],dark);cut(-22,-21,28,35,ink,'#63859c',4);for(let i=0;i<3;i++)box(-18,i*8-15,18,4,'#557184');plate([-40,10,-21,5,-14,26,-32,31],steel);if(boost||air){let l=boost?128:46+12*cos(time*39);for(let i of [1,.6])poly([-35,12,-36-l*i,42*i,-46,31,-35,29],i==1?'#167bff99':'#7fffffde');glow(-43,23,35,cyan)}})
+at(0,hip,.1,1,1,()=>{plate([-34,-63,-12,-78,38,-64,52,-43,22,-9,9,7,-20,6,-36,-21],dark);plate([1,-58,32,-66,53,-47,37,-23,13,-18],col);pipe([-20,-51,-31,-19,0,-6],6);joint(0,0,15);lamp(38,-40,cyan,5)});
+leg(1);
+at(24,hip-79+(fire?-4:0),p.heavy?.17:-.05,1,1,()=>{art('hat'+skin,100,80,-50,-46,()=>at(50,46,0,1,1,()=>{plate([-36,-16,-12,-29,14,-24,37,-3,22,17,-22,18,-36,6],col);poly([-35,-14,-14,-24,-18,6,-32,7],'#8b3121');plate([0,1,35,-4,30,10,21,16,1,12],dark,2);poly([-2,2,35,-3,29,4,7,8],cyan);line([7,3,21,1],white,2);plate([-14,-20,12,-22,39,-4,4,-2,-13,1],col,2);joint(-18,3,10);riv(3,-13,3);plate([-31,-19,-42,-36,-19,-25,-9,-18],col,2)}),2);lamp(-18,3,cyan,3);glow(21,3,14,cyan,.38)});
+at(1,hip-34,-.08,1,1,()=>{rod(0,0,33,36,24);joint(32,34,16);
+at(36,31,p.aim||0,1,1,()=>{art('barrel',122,62,-15,-31,()=>at(15,31,0,1,1,()=>{plate([0,-13,16,-22,63,-19,72,-9,66,16,8,18,-5,9],dark);box(17,-10,41,7,ink);line([21,-7,51,-7],cyan,2);plate([13,-21,20,-27,61,-26,69,-19],steel,2);for(let i of [7,53])box(i,-16,6,32,'#bc7034')}),2);
+at(fire?-9:0,0,0,1,1,()=>{for(let i=0;i<3;i++){let r=13-i*2;box(68+i*12,-r,17,r*2,grad(0,-r,0,r,...steel));box(69+i*12,-r,3,2*r,ink)}box(101,-13,10,26,ink);box(103,-10,4,20,'#c47631');if(fire){poly([110,-10,154,-2,130,2,143,9,110,8],gold);glow(120,0,40,gold)}});if(mod==4)for(let i of [0,1]){box(17+i*7,15+i*11,60,11,'#3e7381');box(73+i*7,16+i*11,9,9,cyan)}})
+});
+at(-8,hip-42,.08,1-.25*(p.turn||0),1,()=>{art('shoulder'+skin,116,101,-58,-51,()=>at(58,51,0,1,1,()=>{plate([-46,-11,-29,-37,17,-38,41,-17,45,14,26,32,-27,33,-48,14],col,5);plate([-37,-11,-24,-29,14,-30,34,-13,32,11,20,22,-29,22],col,2);for(let j=0;j<21;j++){let a=rand(j+24)*43-34,b=rand(j+66)*38-14;dot(a,b,rand(j)*1.92,'#43291539')}for(let i of [-1,1]){riv(i*26,14);riv(i*19,-22)}line([-40,8,-40,-6,-26,-30],white,2);stripe(-24,24,44,6)}),2);at(0,0,0,face,1,()=>mid('07',0,-2,31,ink));if(mod==2){plate([-43,-23,-21,-43,-27,-13,-16,30,-44,43,-58,1],['#e4cdff','#a360ed','#40285e']);joint(-40,0,14);lamp(-40,0,'#dc99ff')}});
+if(p.shield>0){oval(8,-103,120,136,'#67ddff22',cyan,5);oval(8,-103,108,124,null,white,2,-1,1)}
+})}
+function tower(x,y,h){at(x,y,0,h/250,h/250,()=>{poly([-34,0,-17,-208,17,-208,34,0],'#78919a',ink);for(let i=0;i<3;i++)poly([-30+i*4,-32-i*61,29-i*4,-46-i*61,26-i*4,-76-i*61,-27+i*4,-61-i*61],'#853733');box(-24,-232,48,37,ink);box(-16,-227,32,22,gold);poly([-31,-232,0,-254,31,-232],ink);box(-33,-205,66,6,ink);lamp(0,-217,gold,9);let s=cos(time*.44);poly([0,-221,900*s,-330,900*s,-122,0,-210],grad(0,0,900*s||1,0,'#fff4c984','#fff1bf00'))})}
+function crane(x,y,s,f){at(x,y,0,s,abs(s),()=>{line([-53,0,0,-246,49,0],f,16);line([-76,-144,241,-290,239,-269,-64,-122,-76,-144],f,5);for(let i=0;i<10;i++)line([-65+30*i,-130-14*i,-57+i*30,-151-i*14,-36+i*30,-144-i*14],f,4);line([-54,-148,0,-249,238,-290,238,-101,228,-90],f,3);box(-44,-153,78,47,f);box(-18,-144,43,16,'#8e8874');lamp(0,-250,gold,4);line([-86,-96,68,-96],f,9)})}
+function sky(sun=false){let x=sun?1107:1105,y=sun?345:317;box(0,0,1600,900,grad(0,0,0,800,...(sun?['#373661','#e98750','#ffd074','#325566']:['#0b2039','#36587a','#93a8aa','#16354d'])));glow(x,y,620,sun?'#ffc152':'#ffdf97',.85);dot(x,y,sun?122:89,'#fff1bd');glow(x,y,205,'#ffdb81');for(let i=0;i<82;i++){let u=rand(i+3)*1880-150,v=rand(i*6)*415;poly([u-180,v+9,u-54,v-6,u+42,v-3,u+190,v+12,u+12,v+6],v<220?'#0c1c3647':'#eadaae36')}}
+function sea(y,sun=false){box(0,y,1600,900-y,grad(0,y,0,900,sun?'#9e6660':'#326178','#071827'));for(let i=0;i<235;i++){let u=rand(i*35)*1710-60,v=rand(i+14)*(900-y);box(u+sin(i+time*1.4)*17,y+v,10+rand(i)*112,1+i%4,abs(u-1080)<rand(i)*350?'#ffe1a981':i%2?'#a4eaec57':'#0617236b')}}
+function ship(x,y,s=1){at(x,y,0,s,s,()=>{plate([-245,-53,-152,-61,258,-74,202,0,-194,0],dark);for(let i=0;i<3;i++){box(-151+i*37,-100-i*33,310-i*66,37,'#bac2bc');for(let j=0;j<13-i*3;j++)box(-140+i*37+j*22,-93-i*33,15,12,j%4?gold:ink)}box(-42,-210,46,49,'#863c27');line([94,-166,94,-237,99,-237],ink,5);mid('白 鹭 号',106,-36,24);for(let i=0;i<8;i++)dot(-174+i*26,-35,5,gold)})}
+function port(cam=0,cover=false){art('sky',1600,900,0,0,()=>sky());for(let k=-1;k<=1;k++){let u=k*1800-cam*.055%1800;if(u>1600||u<-1800)continue;art('mount',1800,600,u,0,()=>{for(let i=0;i<17;i++){let x=i*120,y=278+rand(16+i)*141;poly([x-268,585,x-72,y+54,x,y,x+259,566],'#4a6478');poly([x-140,y+141,x,y,x+121,y+111,x+22,y+61,x+3,y+76,x-9,y+41],'#dce1d6');poly([x,y,x+62,y+53,x+187,500,x+37,y+71],'#27415999')}box(0,334,1800,267,grad(0,334,0,601,'#acced400','#aac4c7','#344e65'))})}
+tower(948-cam*.135%1870+(cam*.135%1870>1150?1870:0),602,262);for(let i=-1;i<12;i++){let x=i*167-cam*.22%167,y=500+35*sin(i*14);box(x,y,163,155,'#365263');for(let j=0;j<6;j++){box(x+12+j*24,y+15,12,6,j%3?'#f5cf80':'#587687');box(x+8+j*24,y-16,6,17,'#365263')}}
+for(let i=0;i<4;i++)crane(i*716+192-cam*.35%716,626,i%2?-.78:1.28,'#192f42');
+sea(614);ship(cover?749:1532-((cam*.49)%2060)+(S.sail||0)*350,632+3*sin(time),cover?.54:.68);
+for(let i=0;i<4;i++){let x=i*715-cam*.55%715-84;art('containers',338,148,x,563,()=>{for(let j=0;j<3;j++){let l=j==1?160:0,h=j==2?2:74;box(l,h,158,69,j?'#283f52':'#793f31');for(let a=0;a<11;a++)box(l+6+a*14,h+5,7,58,'#08131f72');box(l+7,h+12,41,17,'#c9ab79')}})}
+if(cover){deck(0,709,1600);for(let i=0;i<2;i++)oval(1206,713,245-i*55,29-i*8,'#37cfec10',i?gold:cyan,3)}
+for(let i=0;i<218;i++){let x=rand(i+83)*1800-((time*224+i*66)%200),y=(rand(i+51)*958+time*862)%958-28;line([x,y,x-8,y+23],i%4?'#b2dfff39':'#ffffff6c',1.2)}
+}
+function deck(x,y,w,cam=0){c.save();c.beginPath();c.rect(x,y-90,w,350);c.clip();for(let i=0;i<w;i+=320){if(x+i-cam>1650||x+i-cam<-330)continue;art('deck',320,332,x+i,y-90,()=>{box(0,90,320,222,'#0c1a28');for(let a=0;a<320;a+=80){box(a,15,6,71,'#172b39');box(a,100,49,14,'#647789');line([a,145,a+80,226,a+160,145],'#284256',12);riv(a+13,133,6)}box(0,17,320,6,'#21323c');box(0,51,320,3,'#243342');box(0,77,320,20,grad(0,77,0,97,'#223a4b','#829fa7','#233345'));box(0,90,320,3,'#bdd3cf');box(0,117,320,6,'#4f5b62');stripe(8,103,87,11);box(189,104,55,5,cyan);for(let j=0;j<10;j++)box(rand(j+45)*307,78+rand(j+11)*14,32,2,'#a4e8f3a6')})}c.restore()}
+function people(x,y,n,gap=30){for(let i=0;i<n;i++){let a=x+i*gap;dot(a,y-12,8,'#142339');oval(a,y+5,12,11,ink);box(a-9,y-19,18,4,gold)}}
+function car(x,y,n=3){at(x,y,0,1,1,()=>{for(let i of [-65,65])gear(i,-11,19,time*6,12);plate([-101,-83,-88,-111,80,-111,102,-85,102,-28,-101,-28],bronze);cut(-86,-94,172,48,'#ffa843',ink);people(-(n-1)*22,-64,n,44);for(let i of [-48,0,48])box(i-3,-95,6,51,ink);lamp(-96,-39,red);stripe(51,-40,45,9)})}
+
+
+// 步态与平台接触
+function player(x,y){P={x,y,face:1,vx:0,vy:0,ground:true,walk:0,land:0,turn:0,dash:0,k:0,i:0,j:0,u:0,l:0,shield:0,flash:0,hp:6,inv:0,coyote:.095};snapshot()}
+function cool(d){for(let n of ['land','turn','dash','k','i','j','u','l','flash','shield','inv','coyote'])P[n]=max(0,(P[n]||0)-d);if(P.ground)P.coyote=.095}
+function approach(a,b,v){return a+clip(b-a,-v,v)}
+function run(d,floors,lo=78,hi=1522,v=337,jump=868,g=1750,can=true,clampStep=false){let a=axis(),jumped=false;
+if(P.dash<=0){if(a&&a!=P.face){P.face=a;P.turn=.14}
+P.vx=approach(P.vx,a*v,d*(P.ground?4600:2850))}
+if(hit(' ')&&can&&(P.coyote>0||G.chapter==0&&has(0)&&!P.double)){if(!P.coyote)P.double=true;P.vy=-jump;P.ground=false;P.coyote=0;jumped=true;sound('dash')}
+if(clampStep&&jumped)P.stepJump=P.y==750&&P.x>=H-606&&P.x<=H-295;if(clampStep&&P.stepJump&&!P.ground)P.vx=min(P.vx,max(0,6*(H-303-P.x)));
+let dx=P.vx*d;P.x=clip(P.x+dx,lo,hi);P.walk+=abs(dx)*T/136;if(P.moving&&abs(P.vx)<=28&&P.ground)P.land=max(P.land,.24);P.moving=abs(P.vx)>28;if(P.moving&&P.ground&&P.dash<=0&&P.walk%PI<abs(dx)*T/136){sound('step');burst(P.x,P.y,cyan,4,83)}
+let old=P.y;P.vy=P.dash>0?0:min(G.chapter==0&&save.mod==3&&held(" ")?229:1700,P.vy+d*g);P.y+=d*P.vy;
+let ground=false;for(let [l,r,y] of floors)if(P.x>=l&&P.x<=r&&old<=y+.01&&P.y>=y&&P.vy>=0){if(!P.ground&&P.vy>300){P.land=.35;sound('hit');for(let a of [-1,1])burst(P.x+a*34,y,cyan,9,136)}P.y=y;P.vy=0;P.double=false;ground=true;break}
+if(ground)P.stepJump=false;P.ground=ground;return jumped}
+function dash(dir=P.face){P.vx=1410*dir;P.face=dir;P.dash=.255;P.k=save.mod==1?1.09:1.86;S.stake={x:P.x,y:P.y,t:3};sound('dash')}
+function showP(scale=1){if(P.inv>0&&floor(time*14)%2)return;robot(ip('x',P.x),ip('y',P.y),P.face,scale,{...P,turn:P.turn*7,braced:S.locks>0&&held('j')})}
+function notice(s,d=2){G.note=s;G.nt=d}
+function hurt(msg){if(P.inv>0)return;if(P.shield>0){sound('hook');if(has(1))P.hp=min(6,P.hp+1);return}P.inv=1.45;P.hp--;impact(P.x,P.y-60,red);notice(msg);if(P.hp<=0)G.dead=true}
+const H=14180;
+function road(){let a=[[0,1800,750],[2005,4570,750],[4785,9260,750],[10080,16500,750]];if(S.wolf>=.63)a.push([1800,2005,750]);if(S.wolf>3)a.push([4570,4785,750]);if(S.bridge>=1)a.push([9260,10080,750]);return a}
+function walkPort(d){let x=P.x;if(!S.wolf&&near(x,1900,390)&&hit('k')){S.wolf=.01;save.rescue=true;sound('dash');write()}
+if(S.wolf){S.wolf+=d;if(S.wolf<.63&&P.x<1801&&P.ground&&P.x>1740){P.x=1740;P.vx=0}if(S.wolf>3.03&&!S.unload){S.unload=true;sound("click")}}
+if(!S.wolf&&x>=1730&&x<=1800&&P.ground&&axis()>0&&!hit(' ')&&!S.waited){S.wait=(S.wait||0)+d;P.vx=0;if(S.wait<1.4)P.x=1730;else S.waited=true}
+if(hit('k')&&!P.k&&!near(x,1900,390)&&!S.busy)dash();
+run(d,road(),90,16200);if(P.y>956){P.x=S.safe;P.y=750;P.vy=0;P.dash=0;P.vx=0;P.ground=true;notice('抓住了轨沿  /  在黄线起跳');snapshot()}
+if(P.ground&&road().some(([a,b])=>P.x>a+64&&P.x<b-64))S.safe=P.x;
+S.cam=clip(P.x-458,0,14900)}
+
+
+// 东港救援
+function initPort(boss=false){room(boss?'giant':'port');player(boss?H-693:222,750);Object.assign(S,{safe:222,cam:boss?H-800:0,wolf:G.car?5:0,bridge:boss?1:0,crack:false,bolts:[],enemies:(boss?[]:[742,1420,2850,3920,5690,6120,7500,8222,11190,11500,12600]).map((x,i)=>({x,y:[3,5,8,9].includes(i)?[250,383][i%2]:580,t:1.6+i%2,hp:4,i})),bullets:[],boxes:[],phase:'armor',clock:0,step:0,locks:0,ammo:1,core:2});snapshot()}
+function arc(x,y,u,v,f=cyan,w=4){let a=[x,y];for(let i=1;i<15;i++)a.push(mix(x,u,i/15)+sin(i*12+floor(time*29))*26,mix(y,v,i/15));a.push(u,v);line(a,f,w*3);line(a,white,w)}
+function armor(d){if(hit('i')&&!P.i){P.i=save.mod==2?4.5:7.5;P.shield=1.25;sound('hook')}if(hit('u')&&!P.u){P.u=.84;sound('dash')}if(S.stake&&(S.stake.t-=d)<=0)S.stake=null}
+function shots(d,allowed=true){
+let x=P.x,y=P.y-110;
+if(allowed&&(hit('j')||held('j'))&&!P.j){P.j=.115;P.flash=.084;S.bullets.push({x:x+P.face*110,y,v:1050*P.face,t:.99});tone(220,.11,'sawtooth',.14,53)}
+if(hit('l')&&!P.l){P.l=4;for(let i=0;i<3;i++)S.bullets.push({x,y:y-i*18,v:550*P.face,t:1.7,missile:true})}
+for(let e of S.enemies){if(e.hp<=0||!near(e.x,x,1200))continue;e.y+=cos(time*2+e.i)*46*d;
+if((e.t-=d)<0){e.t=2.8;let a=atan2(y-e.y,x-e.x);S.bullets.push({x:e.x,y:e.y,v:328*cos(a),vy:328*sin(a),bad:true,t:3})}
+if((P.u>.53&&hypot(e.x-x,e.y-y)<225)||(P.dash&&save.mod==1&&hypot(e.x-x,e.y-y)<285)){impact(e.x,e.y);e.hp=0}}
+for(let b of S.bullets){b.t-=d;if(b.missile){let e=S.enemies.filter(e=>e.hp>0).sort((a,z)=>hypot(a.x-b.x,a.y-b.y)-hypot(z.x-b.x,z.y-b.y))[0];if(e){let a=atan2(e.y-b.y,e.x-b.x);b.v=cos(a)*860;b.vy=sin(a)*860}}
+b.x+=b.v*d;b.y+=(b.vy||0)*d;if(b.bad){if(!P.dash&&hypot(x-b.x,y-b.y)<63){hurt('巡逻弹  /  I 展开鲸盾');b.t=0}continue}
+if(near(b.x,6480,61))S.crack=true;
+for(let e of S.enemies)if(e.hp>0&&near(b.x,e.x,57)&&near(b.y,e.y,66)){e.hp-=b.missile?4:1;b.t=0;burst(e.x,e.y);if(e.hp<=0){impact(e.x,e.y);slow=.04}break}
+if(S.phase=='weak'&&near(b.x,H-376,84)&&near(b.y,503,80)){b.t=0;breakLeg()}}
+S.bullets=S.bullets.filter(b=>b.t>0)}
+function sling(d,x){let t=S.pull||0;if(!t&&hit('k')){S.pull=.001;S.anchor=x;sound('hook')}if(S.pull){S.pull=min(1.38,S.pull+d);if(t<.58&&S.pull>=.58)sound('bell');if(up('k')||!held('k'))S.letGo=true;if(S.letGo&&S.pull>=.28){S.boxes.push(boxData(S.anchor,S.pull));S.pull=0;S.letGo=false;sound('dash')}}}
+function boxData(x,t){let q=clip((t-.28)/1.1);return{x,y:541,v:947+112*q,vy:-307-399*q,a:0}}
+function flight(d){for(let b of S.boxes){b.vy+=938*d;b.x+=b.v*d;b.y+=b.vy*d;b.a+=d*6;for(let e of S.enemies)if(e.hp>0&&near(b.x,e.x,100)&&near(b.y,e.y,91)){e.hp=0;b.caught=true;impact(e.x,e.y);notice('命中  /  巡逻机随箱翻滚')}}S.boxes=S.boxes.filter(b=>b.y<999)}
+function portStep(d){
+armor(d);let x=P.x;S.busy=G.fallen&&x>15690;S.hint='D 向东港推进   ·   按住 J 清除巡逻机';
+for(let [i,a] of [[0,913],[1,3295]])if(near(x,a,140)&&!has(i)){S.hint='E 调查  /  '+items[i];if(hit('e'))return investigate(i)}
+for(let u of [5100,10535])if(near(u,x,248)||S.pull&&S.anchor==u){S.busy=true;S.hint=S.pull?'瞄准机群  ·  松 K 抛箱':'按住 K 牵住吊箱   /   长按打高处';sling(d,u);break}
+if(near(x,6480,188)){if(P.dash||P.u>.5||hit('j'))S.crack=true;S.hint=S.crack?'E 沿梯子下到地下军械库':'06 舱壁漏光   /   J 打开裂口';if(S.crack&&hit('e'))return overlay('armory')}
+if(x>1280&&x<2210&&!S.wolf)S.hint=near(x,1900,390)?'K 放出雷狼救车   /   也可空格跳过':'前方断轨   ·   靠近救援车';
+if(near(x,4580,420)&&!S.wolf)S.hint='黄线边缘按空格  ·  持续向右';
+if(!S.bridge&&x>8320){S.hint='站到金色配电座  ·  等红圈锁定';if(!S.clock&&near(x,8910,126)&&P.ground){S.clock=.001;S.aim=null}
+if(S.clock){let old=S.clock;S.clock+=d;if(old<1.28&&S.clock>=1.28){S.aim=x;sound('hook')}if(S.clock>=1.28)S.hint='雷锁已定   ·   现在 K 冲离配电座';
+if(S.clock>2.56){sound('bolt');S.zap=.32;S.clock=0;if(S.stake&&near(S.stake.x,8910,146)&&near(S.stake.x,S.aim,164)){S.bridge=.001;notice('桩体受电  /  吊桥正在放平')}else if(near(x,S.aim,125))hurt('等锁定再按 K')}}}
+if(S.bridge){S.bridge=min(1,S.bridge+d*.87);if(S.bridge<1)S.hint='等吊桥放平'}S.zap=max(0,(S.zap||0)-d);
+walkPort(d);if(S.wolf)G.car=true;if(!S.bridge||S.bridge<1)P.x=min(P.x,9222);shots(d);flight(d);
+if(G.fallen){S.hint=x>15690?'K 点亮航灯  ·  放行白鹭号':'前往东端航灯  →';if(x>15690&&hit('k')&&!S.sail){S.sail=.01;sound('bell')}if(S.sail){let a=floor(S.sail/.42);if(a<4&&a!==S.beat){S.beat=a;echo(a,.66)}S.hint='白鹭号出港  /  船底响起三短一长';S.sail+=d;if(S.sail>3.1)return finish()}}
+else if(x>=13280)initPort(true)}
+
+
+// 岸防巨械和吊索预测
+function phase(k){S.phase=k;S.clock=0;S.pull=0;S.letGo=false;S.aim=null;if(!["swing","pull","dive","bite","study"].includes(k))clearKeys()}
+function breakLeg(){if(S.phase!='weak')return;impact(H-376,506);phase('drop')}
+const pivot=H-487;
+function claw(t){return{x:H-179+70*sin(t*1.66),y:157+18*cos(t*1.66)}}
+function pend(t,now){let a=claw(now),r=max(226,S.len-t*184),u=S.theta*cos(t*3.1);return{x:a.x-r*sin(u),y:a.y+r*cos(u)+63}}
+function landing(){let p=pend(S.swing,G.t),b=pend(S.swing+dt,G.t+dt),vx=(b.x-p.x)/dt,vy=(b.y-p.y)/dt-245,a=[p.x,p.y],x=p.x,y=p.y;
+for(let i=1;i<240;i++){vy+=1320*dt;x+=vx*dt;y+=vy*dt;if(!isFinite(x+y))return null;if(i%5==0)a.push(x,y);if(y>=750||abs(x-H)>753){a.push(x,y);return{a,vx,vy:(b.y-p.y)/dt-245,ok:false}}if(vy>0&&y>=411&&y-vy*dt<=411){a.push(x,411);return{a,vx,vy:(b.y-p.y)/dt-245,ok:x>=H-303&&x<=H+366}}}return null}
+function hook(){let a=claw(G.t);S.len=clip(hypot(P.x-a.x,P.y-63-a.y),226,310);S.theta=clip(atan2(a.x-P.x,P.y-a.y-63),.62,.98);phase('swing');S.swing=0;P.ground=false;S.pred=landing();sound('hook')}
+function giantStep(d){
+armor(d);S.pierce=max(0,(S.pierce||0)-d);let x=P.x,k=S.phase,t=S.clock+=d,r=x-H,jump=false,top=[H-303,H+366,411],floors=[[H-755,H+752,750]],msg='';
+if(['board','gun','stuck','recoil','recall','flash','release','seize','kneel'].includes(k))floors.unshift(top);
+if(k=='kneel'||S.ladder)floors.unshift([H-606,H-96,564]);let free=true;
+if(k=='armor'){msg=t<1.5?'靠左膝站稳  ·  等踏地雷锁':'K 冲开   /   让导电桩替你挨雷';if(t>=1.5&&S.aim==null){S.aim=x;sound('hook')}
+if(hit('k')&&!P.k)dash(axis()|| (x<pivot?1:-1));
+if(t>=2.97){sound('bolt');impact(S.aim,745);if(S.stake&&near(S.stake.x,S.aim,135)){phase('weak');S.zap=.42}else{if(near(x,S.aim,133))hurt('红圈锁定后按 K');phase('armor')}}}
+if(k=='weak'){msg=near(r,-376,222)?'靠近时跳起按 U 斩膝，或退开跳射':(r<-376?'向右 →':'← 向左')+'   跳起瞄准红膝芯按 J';if(P.u>.46&&near(r,-376,232)&&P.y<702)breakLeg()}
+if(k=='drop'){msg='腿甲砸向支点';if(t>.81){impact(pivot,740);phase('demo')}}
+if(k=='demo'){msg=t<1?'看左边  ·  踏击会弹起空箱':'空箱飞向左膝';if(t>=1.98){impact(H-380,527);phase('lever')}}
+if(k=='lever'||k=='pull'){
+let ready=S.ammo>0||G.car;
+S.step=(S.step+d)%3.35;msg=ready?'蓝环亮起  ·  按住 K 劫箱，或退到板头':'退到左侧斜纹板头  ·  借踏击弹起';
+if(ready&&(S.step<=1.13||S.step>=3.05))msg='等飞箱升起  /  也可站到左端斜纹板上';if(k=='lever'&&S.step>1.13&&S.step<3.05&&ready){if(hit('k')){phase('pull');S.pull=.01;S.quick=up('k');sound('hook')}}
+else if(k=='lever'&&S.step<d&&P.ground&&x<pivot-62){S.byBox=false;P.vy=-808-309*clip((pivot-x-62)/161);P.ground=false;phase('launch');impact(pivot,748)}
+if(k=='pull'){S.pull+=d;msg=S.pull>=.78?'松 K 升空   /   再按住 K 挂臂':'松 K 砸开膝甲   /   继续按到蓝环可挂臂';if(S.pull>=.78&&S.pull-d<.78)sound('hook');if(up('k')||!held('k')||S.quick){S.quick=false;S.ammo--;if(S.pull<.78)phase('smash');else{phase('launch');S.byBox=true;P.vy=-1035;P.ground=false;P.vx=220;sound('dash')}}}}
+if(k=='smash'){msg='飞箱正撞向膝甲';if(t>.59){S.ladder=true;phase('kneel');impact(H-376,531)}}
+if(k=='kneel'){msg=P.ground&&r>=-606&&r<=-295?'空格起跳  ·  D 向右登梯':'靠近检修梯  →';if(P.ground&&P.y==564)msg='再按空格  ·  向右跳上背甲';if(t<.72)msg='膝甲破裂  /  检修梯展开'}
+if(k=='launch'){let can=P.y<=(save.mod==3?(S.byBox?678:671):(S.byBox?571:548));msg=can?'现在按住 K  ·  挂上摆臂':'升到蓝环高度  ·  准备 K';if(can&&hit('k')){hook();free=false;Object.assign(P,pend(0,G.t))}if(t>.36&&P.ground)phase('lever')}
+if(k=='swing'){free=false;S.swing+=d;Object.assign(P,pend(S.swing,G.t));S.pred=landing();msg=S.pred?.ok?'绿线落在背甲  ·  松开 K':'继续按住 K   /   等落点变绿';if(up('k')||!held('k')){let p=S.pred;phase('release');P.vx=p?.vx||0;P.vy=p?.vy||0;S.pred=null}}
+if(k=='release'){free=false;let old=P.y;P.x+=P.vx*d;P.vy+=1320*d;P.y+=P.vy*d;if(old<=411&&P.y>=411&&P.x>=H-303&&P.x<=H+366){P.y=411;P.ground=true;P.vy=0;phase('board')}else if(P.y>=750||abs(r)>753){player(H-650,750);phase('lever');notice('失手  ·  可回板头弹射')}}
+if(k=='board'||k=='stuck'){if(!near(r,196,164))S.locks=max(0,S.locks-d*.34);let pulse=floor(t/.42);if(pulse<4&&S.pulse!==pulse){S.pulse=pulse;echo(pulse)}msg='走近炮座  →  长按 J 拆三枚锁栓';if(near(r,196,164)){msg=G.cabin?'长按 J 卸下主炮':'E 查驾驶舱   /   按住 J 夺炮';if(hit('e')&&!G.cabin)return overlay('cabin');
+let n=floor(S.locks*3);S.locks=clip(S.locks+(held('j')?d/1.16:-d*.34));if(floor(S.locks*3)>n){impact(H+130+34*n,358);if(n==2)phase('seize')}}}
+if(k=='seize'){free=false;P.moving=false;P.heavy=true;msg='主炮脱离  /  回收磁场启动';if(t>1.04){phase('gun');sound('click')}}
+if(k=='gun'){P.aim=held("s")?1.3:0;msg=t<2.42?'S + J 反冲升空，松 S 射核心  /  或等雷锁':'雷已锁炮  ·  K 脱离，把桩留在炮上';if(t>=2.42&&t-d<2.42)sound('hook');
+if(held('j')&&held('s')&&!P.j){P.vy=-590;P.ground=false;P.j=.25;P.flash=.22;P.aim=1.3;impact(x,P.y)}
+else if(!held('s')&&(held('j')||hit('j'))&&P.y<362&&!P.j){P.j=.39;P.flash=.22;P.aim=0;S.pierce=.21;impact(H+58,299);S.core--;if(!S.core){phase('flash');S.byGun=true}}
+if((hit('k')||t>=4.56)&&S.phase=='gun'){S.charged=t>=2.42&&hit('k');S.from=[x,P.y-150];if(hit('k'))dash(-1);phase('recall');P.heavy=false}}
+if(k=='recall'){msg=S.charged?'导电桩随主炮回收':'炮口回转  ·  跳开或 I 弹反';if(S.charged&&t>.84){sound('click');phase('flash')}else if(!S.charged&&t>1.95){let perfect=P.shield>1.25-(save.mod==2?.74:.35);if(perfect){phase('flash');sound('bolt')}else{if(P.ground)hurt('主炮击中  /  再次夺炮');S.locks=.28;phase('stuck')}}}
+if(k=='flash'){msg='供电击穿  /  东港逐段复明';if(floor(t*4)>floor((t-d)*4)){tone(430/(t+.4),.35);shake=7}if(t>2.29){G.fallen=true;G.cannon=S.charged;room('port',true);S.bridge=1;S.safe=H+436;P.heavy=false;P.aim=0;P.x=H+446;P.y=750;P.vy=0;S.cam=clip(P.x-458,0,14900);snapshot();return}}
+if(free){run(d,floors,H-753,H+752,337,k=='kneel'?856:868,k=='gun'?1160:1750,true,k=='kneel');if(k=='kneel'&&P.y==411&&P.ground)phase('board');
+if(['board','gun','stuck','recall','seize'].includes(k)){P.x=clip(P.x,H-296,H+355);if(P.y>416){P.y=411;P.vy=0}if(P.y<275){P.y=275;P.vy=max(0,P.vy)}}}
+if(k=='weak'||k=='armor')shots(d);S.zap=max(0,(S.zap||0)-d);S.hint=msg}
+
+
+// 东港画面
+function drone(x,y,a=0){at(x,y,a,1,1,()=>{for(let s of [-1,1]){plate([s*11,-18,s*64,-32,s*48,-1,s*17,13],dark);oval(s*47,-25,24,6,ink,steel[0]);lamp(s*51,-17,red,4)}plate([-33,-18,0,-29,37,-12,27,18,0,30,-27,18],steel);dot(0,0,19,ink);lamp(0,0,red,12)})}
+function crate(x,y,a=0){at(x,y,a,1,1,()=>{cut(-49,-40,98,80,'#658597',ink);line([-41,-32,41,32,41,-32,-41,32,-41,-32,41,-32],ink,6);stripe(-44,25,88,10);ring(0,-38,18)})}
+function target(x,y,t){oval(x,y,92,17,'#ff332733',red,3);line([x,125,x,y],red,3,[10,9]);ring(x,y-50,max(14,93-52*t),red)}
+function cannon(x,y,a=0){at(x,y,a,1,1,()=>{plate([0,-48,132,-48,165,-24,425,-22,441,18,155,29,124,52,-7,46,-37,0],dark);for(let i=0;i<5;i++){let u=146+i*55;box(u,-25,51,49,grad(0,-26,0,24,...steel));box(u,-27,9,54,'#ba7542')}stripe(27,-32,104,19);gear(12,0,34,time*.3);box(405,-32,38,64,ink);lamp(439,1,red,10)})}
+function giantDraw(){let t=S.clock,k=S.phase,a=claw(G.t),open=!['armor','weak','drop'].includes(k),board=['board','stuck','seize','gun','recall','flash'].includes(k),lift=k=='armor'?clip(sin(t*PI/2.97))*128:!board&&open?max(0,sin(S.step*T/3.35-PI/2))*132:0;
+at(H,0,0,1,1,()=>{for(let i of [-1,1]){let l=i<0?lift:0;at(i*376,-l*.37,0,i,1,()=>{rod(-151,358,14,556,91);rod(-37,516,-25,686-l*.6,67);pipe([-47,361,58,458,58,646-l*.5],18);plate([-94,415,-56,369,66,392,100,485,55,538,-45,521],dark);joint(0,510,63);lamp(0,510,i==1||!open?red:ink,37);
+if(i>0||k=='armor') {plate([-86,477,-43,419,68,434,101,515,59,608,-39,595,-89,566],steel);cut(-59,468,121,72,ink,gold);stripe(-54,551,112,19);lamp(0,503,red,23)}
+plate([-98,704-l*.63,-54,640-l*.63,45,646-l*.63,156,703-l*.63,160,746-l*.63,-128,746-l*.63],dark);stripe(0,713-l*.63,125,17);for(let z of [-60,-27,6])riv(z,686-l*.63,7);for(let z=0;z<4;z++)box(-88+47*z,728-l*.63,37,15,ink)})}
+plate([-388,411,-263,306,51,278,311,340,398,411,301,480,-279,457],dark,8);for(let j of [-1,1]){at(0,0,0,j,1,()=>{plate([106,430,167,410,338,413,278,450,137,447],dark,2);for(let r=0;r<6;r++)box(138+r*22,422,12,17,ink);riv(287,426,7);stripe(302,384,42,10)})}box(-303,402,669,11,cyan);gear(0,390,79,time*.27,20);lamp(0,385,red,32);mid('H - 09',-173,377,27);rod(-20,345,-95,177,31);rod(-95,177,a.x-H,a.y,32);joint(-95,177,37);gear(a.x-H,a.y,40,time);ring(a.x-H,a.y,29);
+if(S.phase=='armor'){let q=clip(t/2.97);line([-380,650-lift,-553,750,-707,750],red,3,[12,9])}
+if(k=='drop'){at(-376-110*t,510+329*t*t,t*2,1,1,()=>plate([-122,-31,166,-31,166,31,-130,26]))}
+if(open){poly([-540,750,-487,682,-435,750],gold,ink);at(-487,703,k=='lever'?.15*cos(S.step*T/3.35):0,1,1,()=>{box(-238,-11,405,29,ink);stripe(-238,-12,404,15);joint(0,0,18)})}
+if(S.ladder){pipe([-553,734,-553,565,-303,565,-303,412],12);stripe(-606,565,510,16)}
+if(['demo','lever','pull','smash'].includes(k)&&(G.car||S.ammo)){let p=k=='demo'?clip(t-1):k=='smash'?clip(t/.59):k=='pull'?.5:clip((S.step-1.1)/2),x=-680+p*304,y=645-sin(p*PI)*262-p*116;crate(x,y,p*2);if(k=='pull'){line([P.x-H,P.y-122,x,y],S.pull>=.78?cyan:gold,6);print(S.pull>=.78?'松 K 升空':'松 K 破膝',x,y-94,20,S.pull>=.78?cyan:gold)}else if(S.step>1.13&&S.step<3.05&&k=='lever')ring(x,y,65)}
+let back=k=='recall'?clip(t/.7):0,move=k=='seize'?smooth(t):k=='gun'?1:0;
+if(k=='recall'||move){for(let i=0;i<3;i++){pipe([134+i*24,405,120+i*34,368,149+i*38,353],7);dot(149+i*38,353,9,ink)}}
+let x=k=='recall'?mix(S.from[0]-H,196,back):mix(196,P.x-H,move),y=k=='recall'?mix(S.from[1],318,back):mix(318,P.y-151,move)-sin(move*PI)*118;
+cannon(x,y,k=='recall'&&!S.charged?PI*back:k=='gun'&&held('s')?1.4:-.11);
+if(!move&&k!='recall')for(let i=0;i<3;i++)if(i>=floor(S.locks*3))joint(141+i*37,365,15);
+if(k=='board'||k=='stuck'){bars(155,190,S.pulse);meter(113,218,174,12,S.locks,gold)}
+if(S.pierce>0)arc(P.x-H,P.y-117,58,299,gold,4);
+if(k=='flash')for(let i=0;i<min(11,floor(t*5));i++)lamp(-704+i*135,694,cyan,11);
+if(k=='recall'&&S.charged){ring(x,y-32,22);line([x,y-32,x,y-97],cyan,6)}
+if(k=='gun'){let p=clip(t/1.51);if(p<1){at(mix(-569,x,p),mix(680,y,p)-sin(PI*p)*177,p*6,1-p*.7,1-p*.7,()=>{plate([-89,-42,44,-51,91,29,67,63,-58,57],steel);stripe(-61,27,125,16);riv(1,-21,16)});ring(mix(-694,x,p),mix(603,y,p)-sin(PI*p)*197,24)}ring(x,y,65,t>2.42?green:red);meter(-180,181,360,9,t/4.56,gold);for(let i=0;i<4;i++){let p=clip(t*.49);joint(mix(-541+i*171,x,p),mix(640,y,p)-sin(p*PI)*98,11)}}
+if(k=='flash'){let pts=[[214,120],[196,318],[0,382],[376,509],[319,750]];for(let i=0;i<min(4,1+floor(t*3));i++)arc(...pts[i],...pts[i+1])}
+if(S.zap){arc((S.stake?.x||H-376)-H,75,(S.stake?.x||H-376)-H,711);arc((S.stake?.x||H-376)-H,711,-376,499)}
+if(k=='weak')ring(-376,503,73,green);
+if(k=='flash'||k=='gun'){for(let j=0;j<2;j++)lamp(6+j*27,375,j<S.core?red:cyan,7)}
+if(k=='armor')target((S.aim??P.x)-H,750,t);
+if(k=='demo'||k=='lever'){let r=k=='demo'?clip(t-1):clip((S.step-1.1)/2);if(r>0&&r<1){let b=[];for(let i=r;i<=1;i+=.03)b.push(-680+i*304,645-sin(i*PI)*262-i*116);if(b.length>3)line(b,gold,3,[8,9])}}
+if(k=='swing'){line([a.x-H,a.y,P.x-H,P.y-63],cyan,5);if(S.pred)line(S.pred.a.map((z,i)=>i%2?z:z-H),S.pred.ok?green:gold,5,[11,5])}
+})}
+function wolfBridge(t){
+let q=smooth(t/.62),p=smooth((t-.28)/.36),x=1753+243*q,y=718-sin(q*PI)*143+18*p;
+if(t<1){for(let j of [-1,1]){let a=x-70+j*61;rod(a,y-24,a+19*j,y+6,13);joint(a,y-23,10);line([a+19*j,y+5,a+42*j,y+5],gold,11)}}
+for(let i=0;i<6;i++){let a=x-i*(24+18*p),b=y-sin(i*.7)*(1-p)*27;at(a,b,.37*(1-p)*cos(i),1,1,()=>{plate([-36,-16,6,-15,16,2,-4,14,-39,12],paint[0]);joint(-19,1,9);line([-35,-10,2,-10],cyan,3)})}
+at(x+5,y-9*(1-p),0,1,1,()=>{plate([-23,-9,-19,-41*(1-p)-9,1,-13,19,-4,37,6,9,14,-14,9],bronze);lamp(8,-3,cyan,6)});if(t>.62)stripe(1782,740,224,10)}
+function drawPort(){let cam=ip('cam',S.cam);port(cam);
+at(-cam,0,0,1,1,()=>{
+for(let [x,r,y] of road())deck(x,y,r-x,cam);
+if(G.scene=='giant')giantDraw();else{
+for(let x of [1760,4530,9220])if(near(x,cam,1790))stripe(x-54,734,93,16);
+if(cam<4940){let p=S.wolf||0,x=clip(p/.63);if(p)wolfBridge(p);let u=1480+max(0,p-.65)*533;if(near(u,cam+800,1000)){car(u,740);if(p>.63&&p<2.2){line([u+111,728,u+228,722],cyan,4);lamp(u+101,690,gold)}}
+if(p>2.54){let q=clip((p-2.54)/.46);at(4785,745,(1-q)*1.43,1,1,()=>{stripe(-219,-8,226,16);joint(0,0,17)});pipe([4570,760+100*(1-q),4570,865],27)}}
+for(let [i,x] of [[0,913],[1,3295]])if(!has(i)&&near(cam+800,x,940))relic(i,x,644);
+for(let x of [5100,10535])if(near(cam+800,x,960)){chain(x,120,x,497);crate(x,541);ring(x,498);line([x,553,x,709],cyan,2,[8,9])}
+if(S.pull){let b=boxData(S.anchor,S.pull),a=[];for(let t=0;t<1.32;t+=.033)a.push(b.x+t*b.v,b.y+b.vy*t+469*t*t);line(a,gold,4,[6,8]);line([P.x,P.y-142,b.x,b.y],cyan,4)}
+for(let b of S.boxes){crate(b.x,b.y,b.a);if(b.caught)drone(b.x+39,b.y-37,b.a)}
+if(near(cam+800,6480,999)){cut(6355,465,250,282,ink,steel[1]);if(S.crack){for(let i=0;i<9;i++)box(6430,506+28*i,107,8,gold);pipe([6430,483,6430,742]);pipe([6536,483,6536,742])}else{mid('06',6480,550,60);line([6484,483,6514,598,6453,648,6499,745],gold,6)}}
+if(near(cam+800,9500,1560)){gear(8910,743,61,time);ring(8910,684,41,gold);if(S.clock)target(S.aim??8910,747,S.clock);if(S.zap)arc(8810,100,S.aim,745);if(S.bridge<1)at(10080,750,(1-S.bridge)*1.24,1,1,()=>{box(-820,0,820,90,ink);stripe(-820,-4,820,17)})}
+if(G.fallen){if(S.sail)bars(15794,403,floor(S.sail/.42));for(let i=0;i<9;i++)lamp(14703+146*i,703,cyan);pipe([15840,750,15840,513]);ring(15840,513,49);ship(15500+max(0,S.sail||0)*404,619,.72)}
+for(let e of S.enemies)if(e.hp>0&&near(e.x,cam+800,943))drone(e.x,e.y)}
+for(let b of S.bullets)lamp(b.x,b.y,b.bad?red:gold,b.missile?14:8);
+if(S.stake){pipe([S.stake.x,S.stake.y,S.stake.x,S.stake.y-85]);ring(S.stake.x,S.stake.y-87,19)}
+if(P.u>.44)oval(P.x,P.y-124,199,171,null,cyan,15,P.face>0?-1:2.2,P.face>0?1:4.2);
+showP();particles()})}
+
+
+// 存档与章节结算
+const keySave='reverse-thunder.kingdom.v1',titles=['风暴封港','潮下回声','王冠熄灯'],places=['霆湾东港','沉钟矿井','王城旧站'],items=['雷狼翼片','06 号车票','制动阀','缠线铜鼓','王徽','铜哨'],rewards=['空格 · 二段点火','I · 挡击回血','J · 磁力刹车','W · 锁定绳长','I · 护车一次','J · 提前放电'],medals=['接应救援车','夺炮引雷','吊厢零碰撞','四十秒内救出','列车无损','三次引雷全中'],endings=['末班归途','王城听见了','潮汐自由'],skins=['东港黄','赤隼','冰潮','暮星','归航'],mods=['标准型','雷狼突击','鲸盾回响','猎鹰滑翔','深海潜猎'];
+function defaults(){return{coins:0,wins:[0,0,0],medals:0,items:0,colors:1,color:0,mods:1,mod:0,rescue:false,fish:false,ticket:false,partner:false,badge:false,explore:0,fast:0,escort:0,ends:0,recent:-1}}
+function read(){let s=defaults(),n=(v,m=999999)=>Number.isSafeInteger(v)&&v>=0?min(v,m):0;try{let a=JSON.parse(localStorage.getItem(keySave)||'{}')||{};for(let k in s)if(typeof s[k]=='boolean')s[k]=a[k]===true;else if(k!='wins')s[k]=n(a[k]);for(let k of ['escort','fast'])s[k]=Number.isFinite(a[k])&&a[k]>0?+min(999999,a[k]).toFixed(2):0;s.wins=s.wins.map((_,i)=>n(a.wins?.[i]));s.items&=63;s.medals&=63;s.ends&=7;s.mods=s.mods&31|1;s.colors=s.colors&31|1;s.explore&=255;s.recent=(s.recent<3&&s.ends>>s.recent&1)?s.recent:-1;for(let k of ['mod','color'])if(s[k]>4||!(s[k+'s']>>s[k]&1))s[k]=0}catch{nosave=true}return s}
+let save=read(),backup=null,selected=save.wins[1]?2:save.wins[0]?1:0,shop=null,modal=null;
+const has=i=>!!(save.items>>i&1),playable=()=>!['home','result'].includes(G.scene)&&!modal&&!G.dead,fmt=n=>(n||0).toFixed(2)+' 秒';
+function write(){if(backup)return;try{localStorage.setItem(keySave,JSON.stringify(save))}catch{nosave=true}}
+function room(name,reuse=false){G.scene=name;G.t=0;G.nt=0;G.dead=false;fx=[];slow=shake=0;if(!reuse)S={phase:'',clock:0,cam:0,hint:''};clearKeys();snapshot();if(filter)filter.frequency.value=['sub','lab','shark','gate','route'].includes(name)?1050:15000}
+function overlay(name,id=0){modal={name,id,page:0};clearKeys();sound('hook')}
+function start(ch=selected,q=false){if(q){if(!backup)backup={save,selected};save=defaults();save.color=backup.save.color}
+G={scene:'',chapter:ch,q,t:0,total:0,liftTime:0,rideTime:0,delivered:q?3:0,damage:0,misses:0,train:3,route:'',lessons:0,marks:[],ending:-1};shop=modal=null;pause(false);if(q)initShark();else if(!ch)initPort();else if(ch==1)initLift();else initCoils()}
+function home(){if(backup){save=backup.save;selected=backup.selected;backup=null}G={chapter:selected,t:0};shop=modal=null;room('home');pause(false)}
+function finish(ending=-1){if(G.settled)return;G.settled=true;G.ending=ending;let n=G.chapter;G.award=save.wins[n]?30:100;G.marks=[[!!G.car,!!G.cannon],[G.damage==0,G.liftTime<=40&&G.delivered==3],[G.train==3,G.misses==0]][n];G.marks.forEach((v,i)=>{let b=1<<(n*2+i);if(v&&!(save.medals&b)){G.award+=20;save.medals|=b}});save.coins+=G.award;save.wins[n]++;if(ending>=0){save.ends|=1<<ending;save.recent=ending}if(!G.q)selected=min(2,n+1);write();room('result');sound('bell')}
+function retry(){let k=G.scene;pause(false);G.dead=false;if(k=='giant')initPort(true);else if(k=='port'){initPort();if(G.fallen){S.bridge=1;S.safe=P.x=H+445;S.cam=P.x-458;snapshot()}}else if(k=='sub'||k=='lab')initSub(G.sub);else if(k=='lift')initLift();else if(k=='shark')initShark();else if(k=='gate')initGate(S.last);else if(k=='route')initRoute();else if(k=='coils'){G.train=3;G.misses=0;initCoils()}else if(k=='bird')initBird();else if(k=='final')initFinal();else initStation(k)}
+function resultStep(){if(hit('r'))return start(G.chapter,G.q);if(hit('escape')||hit('home'))return home();if(hit('b')&&!G.q){home();openShop(0);return}if(ok()||tap(75,735,600,103)){if(G.q||G.chapter==2)home();else start()}}
+
+
+// 吊厢和水下检修艇
+function initLift(){room('lift');let n=G.delivered,x=n==1?1380:220;player(x,380);Object.assign(S,{cx:x,cy:665,v:0,n,to:1600-x,bar:[[[800,0]],[[1024,1],[565,0]],[[522,0],[832,1],[1142,0]]][n],blocked:-1,real:Math.random()>.5?220:1380,heard:0})}
+function liftStep(d){G.liftTime+=d;let n=S.n,x=P.x;run(d,[[0,1600,380]],120,1480,350,0,1750,false);
+for(let i=2;i<4;i++)if(!S.grip&&!has(i)&&near(x,i==2?380:1215,100)&&hit('e'))return investigate(i);
+if(n==2&&!S.chosen){S.hint='E 监听末班厢   ·   在三短一长的一侧按 K';if(hit('e')){S.heard=.001;S.tone=-1}if(S.heard){S.heard+=d;let i=floor(S.heard/.42);if(i!=S.tone&&i<4){S.tone=i;echo(i,-.9,S.real==220?3:1);echo(i,.9,S.real==1380?3:1)}}
+if(hit('k')&&min(abs(x-220),abs(x-1380))<112){if(!S.heard)return notice('先用 E 监听两侧');if(near(x,S.real,112)){S.chosen=S.grip=true;S.cx=S.real;S.to=1600-S.real;S.blocked=-1;S.bar=S.real==220?S.bar:S.bar.slice().reverse();sound('click')}else{S.bite=.8;hurt('长音在第二下！是假厢')}}S.bite=max(0,(S.bite||0)-d);return}
+S.hint='靠近蓝环   ·   K 扣住第 '+(n+1)+' 厢';
+if(!S.grip){if(hit('k')&&near(x,S.cx,112)){S.grip=true;sound('hook')}return}
+if(hit('w')&&has(3))S.hold=!S.hold;
+if(!S.hold)S.cy=approach(S.cy,held(' ')?491:665,336*d);
+let brake=held('j')&&has(2),old=S.cx;S.v+=((P.x-S.cx)*(brake?105:46)-S.v*(brake?18:5))*d;S.cx=clip(S.cx+S.v*d,89,1511);
+for(let [u,high] of S.bar){if(S.blocked==u&&!near(S.cx,u,148))S.blocked=-1;
+if(near(S.cx,u,101)&&(high?S.cy<606:S.cy>550)){let side=sg(old-u)||1;S.cx=u+side*101;S.v=0;if(S.blocked!=u){S.blocked=u;G.damage++;hurt(high?'厢顶碰闸  ·  松空格下放':'厢底触汽  ·  按空格收绳')}}}
+let ready=near(S.cx,S.to,105)&&abs(S.v)<195&&S.cy>=632;
+S.hint=ready?'K 放下车厢   /   确认乘员上岸':near(S.cx,S.to,180)?'松空格  ·  等车厢停稳再按 K':(S.to>800?'向右  →':'←  向左')+'   下方蒸汽收绳越过，上闸下放低过';
+if(ready&&hit('k')){G.delivered++;sound('bell');if(n==1)initSub(0);else if(n==2)initShark();else initLift()}}
+function pumpBg(){art('pump',1600,900,0,0,()=>{box(0,0,1600,900,grad(0,0,0,900,'#091529','#174354','#062032'));for(let i=0;i<5;i++){let x=180+i*320;oval(x,491,147,311,ink,'#254659',24);oval(x,491,129,285,'#112839','#527072',4);pipe([x-180,820,x-180,245,x-68,143,x+155,143],24);for(let u=192;u<800;u+=103){cut(x-179,u,43,95,'#263d4a',ink);riv(x-157,u+17,6)}}box(0,0,1600,900,grad(0,0,0,900,'#08202f66','#0f8c9244','#001b29a6'))});for(let i=0;i<4;i++)fade(.46,()=>fan(228+i*387,469,151,time*.29+i));bubbles()}
+function fan(x,y,r,a){at(x,y,a,r/250,r/250,()=>{art('fan',524,524,-262,-262,()=>{dot(262,262,242,'#071722','#497785',20);for(let i=0;i<11;i++)at(262,262,i*T/11,1,1,()=>plate([30,-8,138,-52,213,-61,226,-16,154,23,56,28],dark))});gear(0,0,72,-a*.4)})}
+function bubbles(offset=0){for(let i=0;i<95;i++){let x=(rand(i+125)*1600-offset*(.32+i%5*.21)%1600+1600)%1600;dot(x+sin(i+time)*9,851-((time*(28+i%9*8)+rand(i+97)*735)%750),2+i%6,null,'#8cfffe62',1.3)}}
+function bars(x,y,idx,long=3){for(let i=0;i<4;i++)box(x+i*32,y,i==long?27:12,9,i<=idx?gold:'#496271')}
+function drawLift(){pumpBg();deck(0,380,1600);box(0,410,1600,182,grad(0,410,0,590,'#0a273a','#08213100'));for(let [x,h] of S.bar){let y=h?415:573;cut(x-38,y,76,h?97:236,dark[1],S.blocked==x?red:gold);stripe(x-39,h?501:y,78,15);if(!h)for(let i=0;i<8;i++)line([x-23+i*6,634,x+sin(i+time*8)*24,574],white,3);print(h?'低过':'收绳',x,h?468:691,18)}
+for(let x of [220,1380]){box(x-119,677,238,26,ink);stripe(x-119,677,237,17);if(S.n!=2||S.chosen)if(x==S.to)print('卸客区',x,732,20,green)}
+if(S.grip){line([P.x,357,S.cx,S.cy-114],white,5);if(S.hold)print('定高  /  W 解锁',P.x,151,18,cyan);if(S.blocked>=0){let high=S.bar.find(o=>o[0]==S.blocked)[1];line([S.cx-89,S.cy-(high?112:0),S.cx+89,S.cy-(high?112:0)],red,7)}}
+for(let x of S.n==2&&!S.chosen?[220,1380]:[ip('cx',S.cx)]){car(x,S.cy);ring(x,S.cy-125,21);if(S.heard)bars(x-55,492,S.tone,x==S.real?3:1)}
+if(S.bite)shark(P.x-50,541,.74,1,false);
+for(let i=2;i<4;i++)if(!S.grip&&!has(i))relic(i,i==2?380:1215,279);showP(.88);particles();print('上岸 '+G.delivered+' / 3   ·   '+fmt(G.liftTime),799,759,21)}
+const golds=[[554,285],[1260,644]],locks=[[1236,639],[457,254]];
+function initSub(i){room('sub');G.sub=i;player(i==1?384:167,i==1?426:307);Object.assign(S,{i,light:i!=1,fx:226,fy:321,gate:0,open:false,lock:0,fish:false,hold:0,oldX:P.x,oldY:P.y})}
+function subStep(d){let x=P.x,y=P.y,lab=G.scene=='lab',i=S.i,e=hit('e'),a=axis(),b=vert(),v=(S.item?213:252)*d/max(1,hypot(a,b)),nearby=(u,h,r=103)=>hypot(P.x-u,P.y-h)<r;
+if(a)P.face=a;if(hit('k')){S.light=!S.light;sound('click')}
+if(e)S.ping=.01;if(S.ping)S.ping+=d;
+if(i==2){let want=S.light;S.gate=approach(S.gate,want||near(x,540,106)?1:0,d*1.6)}
+S.walls=lab?[]:[[[795,117,141,391]],[[723,504,122,320]],[[1000,492,107,329],[488,100,105,710-491*S.gate]]][i];
+for(let j=0;j<2;j++){if(!j)P.x=clip(P.x+a*v,79,1518);else P.y=clip(P.y+b*v,201,746);
+for(let [u,h,w,r] of S.walls)if(P.x>u-53&&P.x<u+w+53&&P.y>h-43&&P.y<h+r+43){if(!j)P.x=x;else P.y=y}}
+if(lab){S.hint=S.seen?'门灯通过  /  地秤无读数   ·   E 换装返回':'沿传送带向右   ·   E 看工牌的去处';if(e&&S.seen){save.explore|=4;save.mods|=16;save.mod=4;write();let old=S.old;room('sub');S=old;P.x=171;P.y=675;snapshot();notice('深海潜猎装配  ·  面向锁按 J',3)}else if(e&&x>930){S.seen=true;sound('click')} return}
+if(!i){S.hint='亮灯带鱼去金环，K 熄灯让它睡下';if(S.light){S.sleep=null;let m=hypot(x-S.fx,y-S.fy)||1;S.fx+=clip(376*d/m)*(x-S.fx);S.fy+=clip(376*d/m)*(y-S.fy)}
+else if(!S.sleep){S.sleep=golds.find(p=>nearby(...p,108)&&hypot(p[0]-S.fx,p[1]-S.fy)<158);if(S.sleep)[S.fx,S.fy]=S.sleep}
+if(S.sleep){S.hint='保持熄灯   ·   独自去另一环，等双鳃同步';if(golds.some(p=>p!=S.sleep&&nearby(...p,107)))S.hold+=d;else S.hold=0;if(S.hold>=.72){sound('click');initSub(1)}}}
+if(i==1){let opened=j=>j?save.fish:S.open,smash=(x,y)=>{impact(x,y);locks.forEach(([u,h],j)=>{if(hypot(x-u,y-h)<103){if(j){save.fish=true;write();notice('06 灯鱼游向王城')}else S.open=true}})};
+S.hint=S.open?'右侧出口 E   /  左下消失的鱼尾通向哪里？':S.locked?'K 熄灯，游离红圈！':'在锁上开灯 1.15 秒，锁定后灭灯游开';
+if(!S.locked){S.lock=S.light?S.lock+d:0;if(S.lock>=1.15){S.locked=[x,y];sound('hook');S.lock=0}}
+else if((S.lock+=d)>=1.85){let p=S.locked;smash(...p);if(nearby(...p,101))hurt('红眼击中');S.locked=null;S.lock=0}
+if(save.mod==4&&hit('j')&&!S.torp){let p=locks.find(([u,h],j)=>!opened(j)&&abs(h-y)<112&&(u-x)*P.face>0);S.torp={x,y,t:0,target:p||[x+P.face*440,y]};sound('dash')}
+if(S.torp&&(S.torp.t+=d)>.46){smash(...S.torp.target);S.torp=null}
+if(e&&nearby(171,675,116)&&!S.light){let old=S;room('lab');Object.assign(S,{old,i:1});return}
+if(e&&S.open&&nearby(1478,445,129))initSub(2)}
+if(i==2){S.hint=!S.item?'绕过下闸   ·   到右下 E 取沉没听筒':'亮灯收起上闸  ·  回左上 E 接线';if(e&&nearby(1402,694)){S.item=true;S.light=false;sound('click')}if(e&&S.item&&nearby(167,307))initLift()}}
+function fish(x,y,sleep=false){at(x,y,sleep?0:.1*sin(time*4),1,1,()=>{poly([-27,0,-58,-24+sin(time*7)*(sleep?0:12),-54,28],gold,ink);plate([-34,0,-11,-21,28,-11,42,0,10,19,-16,15],steel);joint(-25,1,8);lamp(19,-6,cyan);poly([-13,2,2,-5,17,4,0,17],cyan);cut(-7,14,31,23,gold,ink,4);mid('06',8,26,17,ink)})}
+function card(x,y,s=1){at(x,y,0,s,s,()=>{poly([-49,-31,35,-31,49,-18,49,31,-49,31],white,ink,4);box(-40,-30,7,60,'#a6362b');mid('06',1,1,40,ink);dot(37,20,5,ink);line([-25,-23,25,-23],'#897f66',2)})}
+function drawSub(){pumpBg();for(let [u,v,w,h] of S.walls||[]){cut(u,v,w,h,dark[1],ink);stripe(u,v<200?v+h-21:v,w,20);for(let i=v+40;i<v+h-18;i+=66)joint(u+32,i,17)}
+if(G.scene=='lab'){for(let i=0;i<4;i++){let x=i*370+98;cut(x,218,314,462,'#16c7c533',cyan);box(x,222,314,9,white);glow(x+157,275,170,cyan);for(let j=0;j<14;j++)dot(x+25+rand(i+j)*257,654-(j*33+time*53)%404,5,null,cyan);fish(x+145,403);card(x+169,480+sin(time+i)*19,.75);card((i*407+time*84)%1600,724,.59)}if(S.seen)print('06 的工牌，被装到灯鱼身上。',800,175,26,gold)}
+else if(!S.i){for(let [x,y] of golds)ring(x,y,73,gold);fish(S.fx,S.fy,S.sleep);meter(617,775,365,8,S.hold/.72)}
+else if(S.i==1){for(let i=0;i<2;i++){if(i?save.fish:S.open)continue;let [x,y]=locks[i];if(i)fish(x,y);ring(x,y,67,gold);print(i?'06 鱼笼':'主闸锁',x,y+89,18,gold)}
+ring(1478,445,52,S.open?green:red);ring(171,675,73);for(let i=0;i<3;i++)fade(1-(time*.4+i/3)%1,()=>fish(362-(time*.4+i/3)%1*207,675));
+print('熄灯 E',171,771,18);lamp(844,187,red,22);if(S.light||S.locked){let p=S.locked||[P.x,P.y];line([844,187,...p],red,4,S.locked?null:[12,8]);ring(...p,95,red);meter(718,237,222,9,S.lock/(S.locked?1.85:1.15),red)}
+if(S.torp){let b=S.torp,x=mix(b.x,b.target[0],b.t/.46),y=mix(b.y,b.target[1],b.t/.46);line([b.x,b.y,x,y],cyan,6);lamp(x,y,gold,12)}}
+else{ring(167,307,68);if(!S.item){ring(1402,694,55,gold);gear(1402,694,36)}}
+if(S.item){line([P.x,P.y,P.x-76*P.face,P.y+34],gold,4);gear(P.x-83*P.face,P.y+34,20,time)}if(S.ping<2)fade(1-S.ping/2,()=>ring(P.x,P.y,12+S.ping*318));
+at(P.x,P.y,0,P.face,1,()=>{if(S.light)poly([52,-7,473,-126,473,117,52,8],grad(47,0,462,0,'#fffceebb','#ffffff00'));for(let j=0;j<14;j++)dot(-83-(time*81+j*13)%180,16*sin(j+time)-j,4,null,'#6fdddf77');oval(-74,1,7,28*abs(cos(time*18))+4,steel[1],ink);plate([-63,-15,-26,-37,24,-38,62,-14,66,12,33,36,-31,35,-63,18],paint[save.color]);dot(23,-1,30,'#076c8c',ink,7);dot(25,-3,20,cyan);dot(29,-10,8,white);lamp(60,0,S.light?white:ink);if(save.mod==4)for(let i of [-1,1])box(-46,i*24,70,9,'#449caa')});particles()}
+
+
+// 吞钟鲛与吊钟
+function shark(x,y,s=1,jaw=0,pal=true,face=1,rider=false,roll=0){
+at(x,y,roll,face*s,s,()=>{
+let blue=pal?cyan:red,metal=['#e3faff','#7a9cb8','#274664'],flap=sin(time*4)*.23;
+at(-409,0,flap,1,1,()=>{for(let h of [1,-1])at(-50,0,0,1,h,()=>{plate([12,-7,-34,6,-88,-124,-21,-68,9,-21],metal);line([-63,-89,-29,-27,-23,1],cyan,4);line([-74,-99,-28,-47],ink,4)});plate([-72,-19,-27,-42,30,-34,43,16,-31,35,-66,15],dark);joint(-49,-3,19);lamp(-53,-4,blue)});
+at(-260,-56,flap*.35,1,1,()=>{plate([-38,4,8,-16,111,-76,94,-13,66,22],steel);plate([20,-14,86,-56,53,-11],dark,1);line([18,-15,96,-63],cyan,3)});
+for(let i=0;i<4;i++){let u=-411+i*76,w=49+13*i;at(u,0,(3-i)*.036*sin(time*4-i*.7),1,1,()=>{plate([-33,-w*.38,18,-w*.9,93,-w,139,-w*.37,119,w*.74,59,w,0,w*.73,-32,w*.29],metal,5);plate([-22,0,40,-w*.27,111,-w*.18,94,w*.66,22,w*.6],dark,2);line([0,-w*.42,19,-w*.61,82,-w*.75],'#cceef3',3);riv(8,-w*.48,6);riv(12,w*.36,6);line([15,0,57,-6],blue,3)})}
+at(-237,39,.13+flap*.31,1,1,()=>{plate([37,-20,9,43,-128,98,-89,37,-34,-12],steel);for(let i=0;i<3;i++)line([6-i*22,13,-91-i*9,80],ink,4);joint(3,0,22)});
+plate([-213,-51,-146,-97,-40,-88,42,-61,88,-20,52,42,-31,77,-145,75,-211,35],metal,6);
+for(let i=0;i<3;i++){let u=-260+i*23;line([u,-39,u-13,3,u-4,32],ink,13);line([u,-36,u-10,0,u-5,25],blue,5)}
+gear(-143,-5,50,time*.62,18);dot(-143,-5,24,ink,blue,5);lamp(-143,-5,blue,11);
+for(let h of [-1,1])at(-76,5,h*(jaw*.41+.024),1,h,()=>{let a=h<0?[-20,-4,13,58,70,82,153,61,224,21,229,1,198,-7,86,7]:[-11,1,15,55,99,61,184,43,229,14,211,-2,94,7];plate(a,metal,5);line([39,19,133,28,202,12],ink,7);for(let j=0;j<11;j++){let u=34+j*16+(h==1?7:0);poly([u,6,u+14,6,u+8,-(9+8*(j%3))],white,ink,2)}if(h>0)stripe(46,31,87,13);else{plate([29,48,66,75,139,58,185,31,102,38],steel,2);for(let i of [42,92,152])riv(i,34,5)}});
+joint(-74,5,24);if(!pal){plate([-66,-34,-9,-34,-8,35,-65,35],bronze);joint(-39,2,20);stripe(-62,22,48,10)}
+gear(-115,-60,31,-time*.24,16);dot(-115,-59,21,ink);lamp(-115,-59,blue,14);line([-144,-89,-91,-92,-62,-82],white,4);mid('C-12',-332,13,19,white);
+ring(-182,-86,27);if(rider){box(-227,-106,89,10,ink);stripe(-226,-106,86,7);line([-182,-92,-213,-169,-151,-144],cyan,4);robot(-183,-104,1,.74,{ride:true,tilt:-.035})}
+})}
+function bell(x,y,s=1,f=gold){at(x,y,0,s,s,()=>{joint(0,36,12);plate([-52,33,-35,2,-29,-38,-10,-55,18,-53,33,-34,36,3,53,34],bronze);line([-41,14,41,14],ink,5);box(-50,25,100,8,f);ring(0,-3,15,f);joint(0,-57,9)})}
+function initShark(){room('shark');player(503,380);Object.assign(S,{sx:1520,sy:586,cy:654,n:0,phase:'intro',progress:0,open:0,sz:1.26})}
+function bellX(){return ['free','call','mount'].includes(S.phase)?P.x+(P.x>1306?-135:138):P.x}
+function sharkStep(d){let k=S.phase,t=S.clock+=d,x=P.x;
+if(k=='intro'){S.hint='阿澜   /   九人都上车了……它还在替我们挡水！';S.sx=1520-600*smooth(t/1.22)+284*smooth((t-1.22)/.83);S.sz=1.26-.32*smooth(t/2);S.open=clip(sin(t*1.6));if(t>=1.15&&t-d<1.15)impact(965,621,cyan,16);if(t>1.54&&hit('k'))S.buffer=true;if(t>=2.06)phase('lock');return}
+if(k!='mount')run(d,[[0,1600,380]],118,1460,337,0,0,false);
+let u=S.n?925:503,v=S.n?472+13*sin(G.t*1.8):654;
+if(k=='lock'||k=='bite'){
+S.cy=approach(S.cy,held(' ')?470:654,d*388);S.ok=near(P.x,u,106)&&near(S.cy,v,64);S.tx=u;S.ty=v;
+if(k=='lock'){S.open=.27;S.sx=approach(S.sx,1204,d*610);S.sy=approach(S.sy,596,224*d);
+S.hint=S.ok?'K 敲钟   ·   '+(S.n?'立刻松空格放下':'立刻按住空格提起'):S.n?'D 去右锁，按住空格提钟到高处':'把低钟移进金环';if(S.buffer||hit('k')){S.buffer=false;if(S.ok){S.old=[P.x,S.cy];phase('bite');sound('bell')}else notice('铜钟与金环重合才会响',1)}}
+else{let a=smooth((t-.59)/.49);S.open=clip((1.12-t)*7);S.sx=mix(1204,S.old[0]-96,a);S.sy=mix(596,S.old[1],a);S.hint=S.n?'松开空格  ·  让钟沉下去':'按住空格！提钟避咬';if(t>1.14){impact(u,v);if(near(S.cy,S.old[1],88)&&near(P.x,S.old[0],136)){hurt('鱼口咬到了钟！敲响后立刻改变高度');phase('lock')}else if(++S.n==2)phase('seal');else phase('lock')}}return}
+if(k=='seal'){S.sx=approach(S.sx,1013,d*270);S.sy=approach(S.sy,616,d*285);let grab=S.sx-39;S.ok=near(P.x,grab,139);S.low=has(2)?.37:.47;
+if(hit('k')&&S.ok){S.grab=true;sound('hook')}if(S.grab){P.x=x;P.vx=0;if(held('d'))S.progress+=d*.63;if(up('k')||!held('k')||S.progress>1){if(S.progress>=S.low&&S.progress<.94){phase('free');S.returnX=x;S.song=-1;sound('bell');S.grab=false;return}S.progress=0;S.grab=false;notice('封条滑脱  ·  绿区内松 K')}}
+S.hint=S.grab?(S.progress>=S.low?'绿区松开 K ！':'保持 K，再按住 D 向右拔出'):S.ok?'按住 K 抓封条，再按 D 右拉':'移动到嘴上方的蓝环';return}
+if(!G.q&&hit('e')&&k!='mount')return finish();
+let b=bellX();S.cy=535;S.open=0;S.hint='鲛替你顶住了水闸   ·   听，水下有回应';S.sz=1;
+if(k=='free'){let z=t-1.45,p=z%4.4;S.beat=p;let a=z>0?smooth(p/.91)*(1-smooth((p-2.22)/1.08)):0;S.answer=a;
+if(t<1.05){S.sx=1013+226*smooth(t);S.sy=616-27*smooth(t);if(t>=.87&&t-d<.87)impact(1350,559,cyan,14)}
+else{let follow=abs(P.x-S.returnX)>96;S.sx=approach(S.sx,mix(follow?P.x+256:1239,P.x+182,a),d*660);S.sy=589-71*a}
+if(z>=0){let i=floor(p/.28);if(i!=S.song&&i<4){S.song=i;echo(i,.5)}if(i>=4)S.song=-1}
+S.ok=t>1.12&&near(S.sx-182,P.x,166);if(S.ok){S.hint='K 敲钟回应  ·  邀它同行';if(hit('k')){phase('call');sound('bell')}}}
+if(k=='call'){S.sx=approach(S.sx,P.x+182,d*519);S.sy=approach(S.sy,536,176*d);S.ok=t>=.45&&near(S.sx-182,P.x,126);S.hint=S.ok?'再按 K 扣住背环  ·  翻身上背':'等它把背环靠过来';if(S.ok&&hit('k')){S.start=P.x;phase('mount');sound('click')}else if(t>8)phase('free')}
+if(k=='mount'){S.hint='扣环闭合  /  C-12 同行';if(t>.8){G.riding=true;initGate(false)}}}
+function drawShark(){pumpBg();let t=S.clock,k=S.phase,x=ip('sx',S.sx),y=ip('sy',S.sy),pal=['free','call','mount'].includes(k);
+if(pal){let v=320+209*smooth(t/.9);if(k!='free')v=529;gateBlock(1346,73,v-73);glow(1346,v,99,cyan);if(k=='free'&&t>.86&&t<1.7){for(let i=0;i<14;i++){let q=t-.86,u=1345+q*(i-7)*52;line([u,v-201*q+380*q*q+i*3,u-6,v-194*q+380*q*q+14+i*3],white,3)}}}
+for(let i=S.n;i<2;i++){let u=i?925:503,v=i?472+13*sin(G.t*1.8):654;chain(u,v,u,810);ring(u,v,54,gold)}
+shark(x,y,S.sz,S.open,pal);
+if(k=='seal'){ring(x-39,y,50,S.ok?green:cyan);line([P.x,372,x-39,y],cyan,3,[8,8]);meter(537,735,526,24,S.progress,gold);box(537+526*S.low,735,526*(.94-S.low),24,'#4ceba78c');line([537+526*S.progress,726,537+526*S.progress,769],white,5)}
+else if(k!='mount'){let b=bellX();chain(b,380,b,S.cy-47);bell(b,S.cy,.87,S.ok?green:gold);if(k=='bite'){ring(...S.old,84,red);line([x+91,y,...S.old],red,3,[9,7])}
+if(pal){let a=k=='free'?smooth(t/1.18):1;at(mix(975,155,a),mix(600,166,a)-130*sin(a*PI),1.2*sin(a*PI)-.12,1,1,()=>{cut(-99,-39,198,78,white,ink);mid('06 · 封存令',0,0,24,'#ad3325')});
+if(k=='free'&&S.beat>=0){for(let i=0;i<4;i++){let u=clip((S.beat-i*.28)/.52);if(u>0&&u<1)lamp(mix(x-182,b,u),mix(y-86,535,u)-78*sin(u*PI),cyan,i==3?13:7)}bars(b-51,605,S.song);glow(b,540,90,gold,S.answer*.6)}
+if(S.ok)print(k=='free'?'K 回应':'K 扣环',b,666,21,green)}}
+box(0,376,1600,29,ink);stripe(0,377,1600,11);if(k=='mount'){let a=smooth(t/.8);line([S.start,381,x-182,y-86],cyan,4);robot(mix(S.start,x-182,a),mix(380,y-104,a)-sin(a*PI)*116,1,.74,{ride:true,tilt:sin(a*PI)*.56})}else showP(.89);particles()}
+
+
+// 骑乘、分流和矿车
+function riding(last=false){Object.assign(S,{last,sx:last?644:589,sy:last?456:513,vy:0,charge:0,force:0,rush:0,back:0,v:0,dist:0,flow:false});snapshot()}
+function initGate(last){room('gate');riding(last)}
+function initRoute(){room('route');riding();S.sx=514;S.sy=365;G.route='';S.v=105;S.stage=0;S.lane=0;G.cart=false;S.knock=0;snapshot()}
+function launchRide(q){S.force=q;S.rush=.38+.57*q;S.v=max(235,S.v);if(S.retry&&S.stage==1&&S.lane==2&&q>=.54)S.rush=max(S.rush,min(1.36,(2220-S.dist)/340+.12));S.charge=0;sound('dash')}
+function swim(d,route){let b=vert();S.vy=approach(S.vy,b*(route?263:227),d*(b?1320:1695));S.sy=clip(S.sy+d*S.vy,route?316:334,route?706:687);
+if(hit('j')||held('j')){let old=S.charge;S.charge=min(1,S.charge+d*(S.flow?(route?1.55:1.79):1.14));if(old<.54&&S.charge>=.54)sound('hook')}
+if(up('j')||S.charge&&!held('j')){if(S.back>0&&S.charge>=.54){S.queue=S.charge;S.charge=0}else if(!S.back)launchRide(S.charge);else S.charge=0}
+if(S.back){S.back=max(0,S.back-d);if(!S.back&&S.queue){launchRide(S.queue);S.queue=0}}
+S.rush=max(0,S.rush-d)}
+function partner(){G.rideDone=save.partner=true;let k=G.cart?'escort':'fast';if(!save[k]||save[k]>G.rideTime)save[k]=+G.rideTime.toFixed(2);if(G.cart||G.q)save.badge=true;write();if(G.q)initStation('ticket');else finish()}
+function rebound(s,d=.87){S.back=d;S.rush=S.force=0;S.retry=true;S.v=-215;notice(s,1.38);impact(G.scene=='route'?593:S.sx+113,S.sy,cyan,6)}
+function gateStep(d){if(!G.q&&hit('e')&&!S.broken)return finish();
+let y=S.gy=S.last?600+47*sin(G.t*1.28):363;S.flow=near(S.sy,y,78);
+if(S.broken){if(!S.last)G.rideTime+=d;S.sx=approach(S.sx,795,d*360);S.broken+=d;if(S.broken>1.16)return S.last?partner():initRoute();return}
+G.rideTime+=d;swim(d,false);
+S.hint=S.flow?S.charge>=.54?'已到金段  ·  松开 J 撞锁':'对准缺口  ·  按住 J 蓄到金段':(S.sy>y?'按空格上浮':'按 S 下潜')+'   /   对准铜锁';
+let v=S.rush?(359+747*S.force)*(S.flow?1.39:1):261*axis()+(S.flow?117:-16);if(S.back)v=-306;S.sx=clip(S.sx+d*v,517,1103);
+if(S.sx>=1095){if(!near(y,S.sy,90))rebound('高度偏了  ·  对准锁心');else if(!S.rush||S.force<.54)rebound('蓄力不足  ·  金段再松 J');else{S.broken=.001;impact(1234,y,gold,17);burst(1219,y,white,38,528);sound('bolt')}}}
+function track(x){return 700-70*smooth((x-2220)/1460)-118*smooth((x-3680)/1550)}
+function routeStep(d){if(!G.q&&hit('e')&&!S.arrive)return finish();
+let x=S.dist,h=S.sy,l=S.lane,lo=l==2,i=S.stage,t=G.t;
+if(S.arrive){if(!S.weigh)G.rideTime+=d;S.arrive+=d;if(S.arrive>=1.63&&!S.weigh){S.weigh=true;impact(1185,619,gold,18);burst(1208,584,white,42,492);sound('bolt');G.cart=true}if(S.arrive>3)return partner();S.hint=S.weigh?'06 工牌  /  王城旧站可改签':'矿车滑向地秤  ·  三名矿工正在上岸';return}
+G.rideTime+=d;
+S.window=421+32*sin(t*1.24);let gy=i==1?(lo?637:311):i==2?(lo?566:S.window):454;
+S.flow=(!lo||i>=3)&&near(h,i?gy:318,81);swim(d,true);
+if(l&&i<3)S.sy=lo?max(S.sy,525):min(S.sy,454);
+if(lo&&x>=2450&&x<3260&&!vert()&&!held('j'))S.sy+=d*14;
+let v=(l==1?254:l==2?145:105)+158*axis()+(S.flow?73:0);
+if(!i&&h>=403&&h<=553)v=min(v,69);
+if(lo&&i==1&&S.retry&&2220-x<355&&!S.rush)v=clip(v,-84,max(0,(2170-x)*.58));
+if(S.rush)v=max(v,lo?174:215)+340*S.force;
+S.v=S.back?-211:approach(S.v,clip(v,-60,780),d*1480);
+S.dist=max(0,S.dist+S.v*d);
+if(x>1220&&x<2040&&lo&&S.knock<3&&x>1250+S.knock*144){echo(S.knock,.7);S.knock++}
+if(G.cart&&S.v>217&&Math.random()<.2)burst(688,track(x),gold,2,72);
+S.hint=!l?'空格上浮走快流   /   S 下潜听敲击':i==1?lo?(S.charge>=.54?'对准 06 车轮，松 J 冲撞':'对准橙色矿车  ·  J 蓄到金段'):'对准青色水窗   /   松 J 加速':i==2?lo?'空格抬高  ·  牵过铜轨斜坡':'S 稍稍下潜  ·  通过浮动水窗':'对准日光里的汇流口';
+if(S.dist>=[805,2220,3680,5460][i]){
+if(!i){if(S.sy<403||S.sy>553){S.lane=S.sy<403?1:2;G.route=S.lane==1?'冷青快流':'矿车押运';S.stage++;sound('click')}else rebound('分隔梁  ·  上浮或下潜选一条路',1.1)}
+else if(!near(S.sy,gy,i==3?110:i==2?(lo?80:72):lo?69:70))rebound(S.sy>gy?'位置过低  ·  空格上浮':'位置过高  ·  S 下潜',lo&&i==1?.87:1.14);
+else if(i==1&&lo&&(!S.rush||S.force<.54))rebound('卡轮未松  ·  现在按住 J，亮金就松');
+else if(i==3){if(lo){S.arrive=.001;sound('bell')}else initGate(true)}
+else{if(i==1&&lo){G.cart=true;impact(608,643);notice('锁栓脱落  /  铜缆接通')}S.stage++;S.retry=false;sound('hook')}}}
+function gateBlock(x,y,h){if(h<5)return;at(x,y,0,1,1,()=>{cut(-68,0,136,h,grad(-68,0,68,0,...bronze),ink);box(-49,8,99,h-16,dark[1]);for(let a=22;a<h-15;a+=41){riv(-55,a,6);riv(55,a,6);box(-40,a,80,9,ink)}stripe(-62,0,124,17);stripe(-62,h-17,124,17)})}
+function arrows(x,y,s=1,f=cyan){at(x,y,0,s,abs(s),()=>{for(let i=0;i<3;i++)line([i*31,-20,i*31+19,0,i*31,20],f,8)})}
+function current(y,rev=false,lit=false,shift=0){let f=rev?gold:cyan;fade(lit?.88:.53,()=>{for(let i=0;i<48;i++){let x=(i*171+(time*249*(rev?-1:1)-shift)%1800+1800)%1800-100,v=y+sin(i*43)*68;line([x,v,x+rand(i+6)*102,v-4],i%4?f:white,1+i%4);if(i%7==0)arrows(x,v,rev?-.4:.46,f)}})}
+function rider(x,y,s=1){let v=S.rush?1:.36;for(let h of [-1,1])for(let j=0;j<8;j++){let a=x-355*s,u=y+h*(28+j*4);line([a,u,a-103,u+h*16,a-210-v*303,u+sin(time*8+j)*14+h*39],j%3?'#65ebfc5e':'#f0ffff9e',2+j%4)}shark(x,y,s,.09,true,1,true,S.vy*.00043)}
+function charge(){let q=S.queue||S.charge,x=537;print(S.back?(S.queue?'金段待发':'回弹中'):q>=.54?'松 J 冲撞':'J 蓄力',444,766,20,q>=.54?gold:white);meter(x,756,526,19,q,q>=.54?gold:cyan);box(x+284,756,242,19,'#ecad3f44');line([x+284,747,x+284,783],gold,4);line([x,756,x+526,756],white,1.6)}
+function drawGate(){pumpBg();let y=S.gy||363,a=S.broken||0;current(y,false,S.flow);gateBlock(1234,101,y-203-a*244);gateBlock(1234,y+103+a*244,716-y-a*244);glow(1234,y,174,cyan);for(let h of [-1,1])chain(1234,y+h*108+h*a*232,1234+a*248,y+h*15+h*a*306);if(!a){ring(1234,y,51,S.flow?green:gold);if(G.q&&S.last)card(1234,y,.78)}
+rider(ip('sx',S.sx),ip('sy',S.sy));if(a&&G.q&&S.last)card(1234-a*410,y-a*219);particles();charge()}
+function under(x){for(let i=0;i<2;i++)art('deep',3200,826,i*3200-x*.52%3200,0,()=>{box(0,0,3200,826,grad(0,0,0,830,'#020e21','#075079','#082338'));for(let i=0;i<5;i++)at(i*640+320,0,0,1,1,()=>{poly([-244,750,-244,365,-176,236,0,124,176,236,244,365,244,750],grad(0,152,0,760,'#8cd8ce','#136181','#071d34'),ink,21);for(let j=-2;j<=2;j++)box(j*78,231+abs(j)*31,12,446,'#124460');for(let j=0;j<14;j++){let h=rand(i*25+j)*265;box(j*41-273,752-h,39,h,'#0b3049')}box(-320,0,56,820,ink);for(let j=0;j<24;j++)dot(rand(i*42+j)*577-287,743+rand(i*10+j)*72,rand(j)*45,ink)})});
+for(let j=0;j<7;j++){let u=j*305-x/3%305;oval(u,532,145,355,null,'#08172270',22)}
+for(let j=0;j<4;j++){let u=j*580-(x*.67)%580;poly([u,131,u+329+sin(time+j)*145,801,u+498+sin(time+j)*175,801],'#73fff513');line([u-127,103,u,267,u+196,102],ink,21);line([u,110,u,297],ink,5);lamp(u,297,gold,9)}
+fade(smooth((x-1170)/885)*(1-smooth((x-3640)/650)),()=>{box(0,0,1600,900,'#66362bd6');for(let j=0;j<5;j++){let u=j*531-(x*.53)%531;fan(u,440,242,time*(j%2?.63:-.83));line([u-166,76,u+128,330],ink,23);line([u-67,125,u+sin(time+j)*51,264],ink,8);lamp(u+sin(time+j)*51,264,red,9)}for(let j=0;j<62;j++)box((j*143-time*172%1800+1800)%1800,211+rand(j)*494,19,3,'#de9155')});
+fade(smooth((x-3940)/1260),()=>sunrise(x));bubbles(x)}
+function sunrise(x){art('sun',1600,900,0,0,()=>{sky(true);for(let j=0;j<2;j++)for(let i=0;i<36;i++){let y=412+rand(i+36*j)*141+j*89;box(i*48-10,y,60,720-y,j?'#3f3845':'#a05c48');for(let n=0;n<3;n++)box(i*48+n*16,y+12,9,6,gold)}crane(249,640,1.28,'#312b36');crane(1447,625,-1.09,'#382b36')});for(let i=0;i<9;i++){let u=786+rand(i)*514+sin(time*.36+i)*72,y=244+rand(i+76)*164;line([u-14,y,u,y+6,u+17,y-3],ink,3)}sea(639,true)}
+function minecart(x,y,s=1,badge=true){at(x,y,0,s,s,()=>{for(let i of [-1,1])gear(i*53,42,22,time*3);plate([-106,-55,-85,-69,102,-69,83,20,63,32,-71,32],paint[0]);cut(-83,-63,165,41,ink);people(-44,-40,3,44);for(let i of [-1,0,1]){oval(i*45,-52,14,9,gold);lamp(i*45,-55,white,4)}for(let i of [-1,1])riv(i*57,4,6);if(badge)card(0,5,.86)})}
+function opening(x,y,r){gateBlock(x,101,y-101-r);gateBlock(x,y+r,804-y-r);for(let i of [-1,1]){line([x-103,y+i*r,x+99,y+i*r],gold,7);lamp(x-79,y+i*r,cyan)}arrows(x-29,y,.61,green)}
+function drawRoute(){let d=ip('dist',S.dist),x=u=>514+u-d,a=S.arrive||0;
+under(d);if(d<3900){current(315,false,S.flow,d);current(644,true,false,d);let l=max(-20,x(805)),r=min(1640,x(3680));box(l,470,max(0,r-l),36,ink);for(let u=l;u<r-28;u+=45)riv(u,485,5);if(x(805)>-100)gear(x(805),487,35,time);if(!S.lane){print('快流   ››',x(805)+113,267,23,cyan);print('三声敲击   ››',x(805)+149,595,23,gold)}
+if(S.lane==1&&S.stage<3){if(S.stage==1)opening(x(2220),311,70);opening(x(3680),S.window||421,72);for(let i=0;i<8;i++){let u=x(1330+135*i);line([u,473,u+106,378],'#78f8fc80',9);lamp(u,465,cyan)}}
+if(S.lane==2){let pts=[];for(let i=-34;i<1650;i+=33)pts.push(i,track(i-514+d));pipe(pts,11);for(let i=0;i<9;i++)line([x(2450+91*i),500,x(2450+91*i),655],'#8cf4f553',8);if(!G.cart){minecart(x(2220),637);ring(x(2220)-60,661,34,S.charge>=.54?green:gold)}if(S.stage==2){arrows(x(3680),566,.77,gold);ring(x(3680),566,79,gold)}}}
+if(d>4160&&!a)opening(x(5460),454,110);
+if(d>3800){let u=clip((d-3850)/1550);for(let i of [-1,1])gateBlock(800+i*(313+u*547),89,738)}
+rider(514,ip('sy',S.sy),.8);if(G.cart){let u=smooth(a/1.63),h=mix(track(d)-57+(a?8:0),619,u),l=mix(642,1185,u);pipe([538,S.sy+31,l-62,h+14],6);if(a){pipe([642,522,1185,679]);gateBlock(1338,75,490-max(0,a-1.63)*376);gateBlock(1338,651+max(0,a-1.63)*355,171);box(1058,680,245,21,gold)}
+minecart(l,h,.93,!S.weigh);if(S.weigh){let p=clip((a-1.63)/1.12);card(1185-p*552,h-103*p-sin(p*PI)*227,1.18);oval(1185,673,p*384,p*106,null,white,5)}}particles();charge();meter(0,99,1600,7,d/5460,S.lane==2?gold:cyan)}
+
+
+// 王城留影与检票
+function initCoils(){room('coils');player(158,743);Object.assign(S,{wires:[false,false,false],timer:8,slot:-1,cover:false,used:false})}
+const posts=[272,800,1328];
+function coilsStep(d){for(let i of [4,5])if(!has(i)&&near(P.x,i==4?511:1088,110)&&hit('e'))return investigate(i);
+run(d,[[0,1600,743]],77,1523,354,852,1714);
+let i=posts.findIndex((x,j)=>near(P.x,x,99)&&!S.wires[j]);if(hit('k')&&i>=0&&S.slot<0&&P.ground){S.slot=i;S.timer=2.85;S.pos=P.x;sound('hook')}
+if(hit('i')&&has(4)&&!S.used){S.cover=S.used=true;sound('hook')}
+S.hint=S.slot<0?'在未亮的线圈按 K 留替身':'离开黄圈  ·  等雷击穿替身';S.timer-=d;
+if(S.timer<=0||S.slot>=0&&has(5)&&hit('j')){let j=S.slot;S.bolt=.34;S.zx=j<0?800:posts[j];sound('bolt');if(j>=0&&!near(P.x,posts[j],127)){S.wires[j]=true}else{G.misses++;if(!S.cover)G.train--;S.cover=false;notice('漏电！K 留下替身后立即走开');if(G.train<=0)G.dead=true}S.slot=-1;S.timer=8}
+if(S.bolt>0)S.bolt-=d;if(S.wires.every(Boolean)&&S.bolt<=0)initStation('dual')}
+function initStation(k,back=false){room(k);let x=k=='ticket'?361:k=='bridge'?268:back?295:150;player(x,back?413:743);Object.assign(S,{tape:[],record:false,play:0,echo:null,high:743,offset:0,ghostCard:false,flight:0,train:232,eye:0,raise:0,weight:0,punch:false,door:false,recall:false});snapshot()}
+function snap(){return{x:P.x,y:P.y,face:P.face,ground:P.ground}}
+function ghost(p){let mirror=['reverse','ticket'].includes(G.scene);return{...p,x:mirror?1600-p.x:clip(p.x+S.offset,72,1528),face:p.face*(mirror?-1:1)}}
+function replay(d){
+if(hit('s')){S.record=false;S.echo=null;S.tape=[];S.ghostCard=false;S.flight=0;S.eye=0;sound('click')}
+if(hit('k')){if(S.record){S.record=false;S.play=0;sound('click')}else{S.tape=[];S.record=true;S.ghostCard=false;S.flight=0;S.echo=null;S.eye=0;S.offset=G.q&&G.scene=='bridge'?(P.x<800?327:-327):0;sound('hook')}}
+if(S.record){S.tape.push(snap());if(S.tape.length>=720){S.record=false;S.play=0}}
+if(!S.record&&S.tape.length){S.play=(S.play+d*120)%(S.tape.length+276);S.echo=ghost(S.tape[min(floor(S.play),S.tape.length-1)])}}
+function standing(x,y,w=110,p=P){return !!p&&p.ground&&near(p.x,x,w)&&near(p.y,y,5)}
+function stationStep(d){let k=G.scene,dual=k=='dual',rev=k=='reverse',ticket=k=='ticket',x=P.x,base=[[0,1600,743]];
+if(ticket&&hit('b')&&!S.punch)return initStation(G.q?'bridge':'reverse',!G.q);
+replay(d);let e=S.echo;
+if(rev){if(standing(1304,743,115,e)&&near(x,800,133)&&P.ground&&!S.recall){let y=S.high;S.high=approach(y,509,d*189);if(near(P.y,y,3))P.y=S.high}
+if(hit('e')&&P.y>711)S.recall=true;if(S.recall){S.high=approach(S.high,743,d*210);if(S.high==743)S.recall=false}
+base.unshift([132,484,413],[1116,1468,413],[662,938,S.high])}
+if(dual)base.unshift([199,511,578],[1068,1380,578]);
+if(k=='bridge'){base.unshift([1151,1478,565]);if(S.raise>=1)base.unshift([675,924,581])}
+run(d,base,77,1523,354,852,1714);
+if(dual){let good=[355,1224].every(u=>standing(u,578,131)||standing(u,578,131,e));S.weight=good?S.weight+d:0;if(S.weight>=.34&&!S.door){S.door=true;sound('bell')}
+S.hint=S.door?'钟锁已开   ·   向右离站':S.record?'再按 K 回放，自己跳去另一台':'跳上左台按两次 K   ·   留影同时压钟';if(S.door&&P.x>1474)initStation('reverse')}
+if(rev){S.hint=standing(1304,743,111,e)?(S.high<=510?'走到台边再跳   ·   左上查旧票，右上扳道岔':'站上中间升降台   ·   左上查旧票，右上扳道岔'):'倒钟厅   ·   在左下 296 按两次 K，影子压右下';
+if(standing(296,413,189)){S.hint='E 追查双孔单程票';if(hit('e'))initStation('ticket')}
+if(standing(1304,413,189)){S.hint='E 扳道岔   /   赶往末班桥';if(hit('e'))initStation('bridge')}}
+if(ticket){let s=[361,1239];S.lights=s.map(u=>standing(u,743,117)||standing(u,743,117,e));S.mass=s.map(u=>standing(u,743,117));
+if(!S.punch){S.weight=S.lights.every(Boolean)&&S.mass.filter(Boolean).length==1?S.weight+d:0;if(S.weight>=.44){S.punch=true;impact(894,352,white);sound('click')}}
+S.hint=S.punch?e?'S 抹去留影，看看票上的第二个孔':S.checked?'06 被冒名签退   ·   E 收起存根':'E 核对阿澜存根':S.record?'再按 K 回放  ·  看对面地秤':'门下按 K 记录   ·   两次 K 留下静止的影子';
+if(S.punch&&!e&&hit('e')){if(!S.checked){S.checked=true;save.ticket=true;write();sound('hook')}else initStation(G.q?'bridge':'reverse',!G.q)}}
+if(k=='bridge'){
+if(save.badge&&hit('w')&&!S.flight){if(!e)notice('先按两次 K 留下影子');else{S.flight=.001;sound('hook')}}
+if(S.flight&&(S.flight+=d)>=(G.q?.49:.55)){S.flight=0;S.ghostCard=!S.ghostCard;sound('click')}
+let bait=!!(save.badge&&S.ghostCard&&e),jump=!G.q&&e&&near(e.x,767,138)&&e.y<604;
+if(jump)S.blind=3.75;else S.blind=max(0,(S.blind||0)-d);
+S.eye=approach(S.eye,bait?1:0,d/.28);if(S.eye>=1)S.raise=min(1,S.raise+d/.48);
+let center=S.raise>=1&&standing(799,581,126),right=standing(1308,565,164);S.pad=center?799:right&&!G.q?1308:null;
+let permission=(S.eye>=1||S.blind>0)&&(!G.q||S.raise>=1);
+if(S.pad&&(permission||S.train>1020))S.train=min(1770,S.train+369*d);S.clear=S.train>=1760;
+S.hint=S.clear?S.pad?'E 鸣笛  ·  车尾已过桥':'回发车台站稳，再按 E':S.pad&&permission?'放行中   ·   等车尾过桥':save.badge?G.t<2?'阿澜   /   怎么才能引走盯着车头的红眼？':!e?S.record?'再按 K 回放':'按两次 K 留下静止的影子':!bait?'W 把 06 工牌改挂给影子':S.raise<1?'门灯 1   /   地秤 0    ·    铜台正在上升':'空格跳上中央铜台，让列车通过':'在桥心按 K，跳起再 K 回放   ·   跳上右台';
+if(G.q&&right&&!S.clear)S.hint='旧台已封  ·  W 改签后跳上中央台';
+if(hit('e')&&S.pad){if(S.clear){G.onEcho=bait;sound('bell');initBird()}else notice('司机   /   等车尾过了桥再鸣笛')}}}
+function dial(x,y,r,royal=false){let n=royal?48:60;at(x,y,-time*.066,1,1,()=>{for(let i of [0,1,2])dot(0,0,r-i*16,i==2?'#3e203c89':null,i==1?'#b6744c':gold,i==1?9:3);for(let i=0;i<n;i++)at(0,0,i*T/n,1,1,()=>{let b=i%(n/12)==0;box(-2,-r+39,b?7:3,b?35:16,b?gold:'#c68f72');if(b){if(royal)poly([0,87-r,9,103-r,0,119-r,-9,103-r],gold);else mid(String(12-i/5),0,101-r,27,gold)}});line([0,83,0,40-r],'#b58052',6);line([0,0,r*.45,67],gold,10);gear(0,0,r*.32,time*.19,20,'#825453')})}
+function city(royal=false){art('city'+royal,1600,900,0,0,()=>{box(0,0,1600,900,grad(0,0,0,879,royal?'#1a0d30':'#462950',royal?'#561e43':'#ff9153','#140d2a'));glow(802,370,560,'#ff9b3c',.45);for(let j=0;j<3;j++)for(let i=0;i<18;i++){let x=i*102-j*36,y=295+rand(i+j*89)*239+j*87,f=['#7c4253','#45243e','#201831'][j];box(x,y,98,800-y,f);poly([x-9,y,x+37,y-65-rand(i)*137,x+106,y],f);for(let l=0;l<5;l++)box(x+21*l,y+25,7,28,'#e59850')}for(let i=0;i<6;i++){let x=i*298;box(x,600,52,249,'#171329');oval(x+167,769,137,148,null,'#20192e',24)}});fade(.64,()=>dial(800,424,341,royal));for(let i=0;i<34;i++)box(42*i+rand(i)*199,797-(i*72+time*31)%676,3,8,'#ffcb6d')}
+function train(x,y){for(let i=2;i>=0;i--)car(x-210*i,y);for(let j=0;j<7;j++)box(287*j, y-135,18,165,'#13102391')}
+function drawStation(){city();let k=G.scene,e=S.echo;deck(0,743,1600);
+if(k=='coils'){train(1231,551);for(let i of [4,5])if(!has(i))relic(i,i==4?511:1088,634);posts.forEach((x,i)=>{ring(x,715,51,S.wires[i]?cyan:gold);if(S.slot==i){fade(.44,()=>robot(S.pos,743));target(x,738,2.85-S.timer)}if(S.wires[i])line([x,743,x,610,800,610],cyan,5)});if(S.bolt>0)arc(S.zx,117,S.zx,743);print('雷击 '+fmt(S.timer)+'  / 列车 '+max(0,G.train)+' 格',800,148,21)}
+function pad(x,y,w=300,on=false){box(x-w/2,y,w,33,ink);stripe(x-w/2,y+14,w,16);box(x-w/2,y,w,7,on?green:cyan);joint(x-w/2+23,y+17,13);joint(x+w/2-22,y+17,13)}
+if(k=='dual'){for(let x of [355,1224]){pad(x,578,312);bell(x,261,.94,standing(x,578,124)||standing(x,578,124,e)?green:gold)}if(!S.door)gateBlock(1510,106,634)}
+if(k=='reverse'){for(let x of [296,1304]){pad(x,413,352);print(x==296?'E 查旧票':'E 扳道岔',x,325);ring(x,720,27)}rod(800,743,800,S.high,63);pad(800,S.high,276)}
+if(k=='ticket'){for(let [j,x] of [361,1239].entries()){let f=S.lights?.[j]?green:gold,v=S.mass?.[j]?13:0;line([x,394,800,394,800,323],f,4);for(let i of [-1,1])pipe([x+139*i,747,x+139*i,481,x+86*i,417,x,417],29);bell(x,413,.82,f);poly([x,444,x+117,738,x-109,738],grad(0,450,0,738,f+'86',f+'00'));gear(x,758+v,34,time);pad(x,733+v,231);print('门灯 '+(+!!S.lights?.[j])+'   地秤 '+(+!!S.mass?.[j]),x,317,21,f)}
+cut(636,249,328,169,white,ink,15);mid('06   东港  ›  王城',800,285,25,ink);for(let i of [-1,1]){c.setLineDash([5,5]);dot(800+94*i,352,26,S.punch||i<0?ink:null,'#832f26',3);c.setLineDash([])}if(S.checked){print('阿澜存根   /   门灯记录 1 人，地秤记录 0 人',800,454,25,gold);print('登记签退的人，根本没有下车。',800,509,21)}}
+if(k=='bridge'){let a=S.raise,y=743-162*a;train(S.train,588);pad(1308,565,327);if(a){for(let i of [-1,1])rod(799-88*i,746,799+88*i,y,22);pad(799,y,249,true)}
+if(S.pad&&(permissionForDraw()||S.train>1020)){let y=S.pad==799?657:636;line([S.pad,y-18,S.pad,y-46],green,3);print(S.clear?'E 鸣笛':'放行中',S.pad,y,22,green)}function permissionForDraw(){return S.eye==1||S.blind>0}
+let t=[min(S.train,1519),421],g=e?[e.x,e.y-242]:t,q=clip(S.flight/(G.q?.49:.55)),u=S.ghostCard?1-q:q,h=mix(t[0],g[0],S.eye),v=mix(t[1],g[1],S.eye);
+if(S.blind&&e&&!S.ghostCard){h=e.x;v=e.y-122}let f=S.eye==1||S.blind?cyan:red;line([800,228,h,v],f,3);gear(800,223,66,time);lamp(800,223,f,28);if(save.badge){let a=[];for(let i=0;i<=30;i++){let p=i/30;a.push(mix(...[t[0],g[0]],p),mix(t[1],g[1],p)-508*p*(1-p))}if(e)line(a,'#eea060',2,[6,6]);card(mix(t[0],g[0],u),mix(t[1],g[1],u)-508*q*(1-q),.89);print('门灯 1   /   地秤 '+(S.ghostCard?0:1),800,333,21,f)}}
+if(S.tape){for(let j=0;j<S.tape.length;j+=12){let p=ghost(S.tape[j]);dot(p.x,p.y-21,4,cyan)}if(S.record)print('记录中  '+fmt(S.tape.length/120),800,169,20,cyan);if(e)fade(.53,()=>{robot(e.x,e.y,e.face,.91,e,2);ring(e.x,e.y-98,74)})}
+showP(.95);particles()}
+
+
+// 御令鸢和封存令
+const mirrors=[338,1262],wings=[447,1153];
+function initBird(){room('bird');player(800,743);Object.assign(S,{alive:[true,true],phase:'arrive',side:0,moves:[],index:0,broken:0,blink:0,eyeX:602,eyeY:491})}
+function guard(){phase('guard');S.moves=[];S.index=0;S.low=0;S.blink=0;S.sweep=0;P.dash=0;P.vx=0}
+function breakWing(){let i=S.side;S.alive[i]=false;S.broken++;S.chips={side:i,t:0};if(S.taught)G.lessons++;impact(wings[i],380,gold,15);burst(wings[i],363,white,31,417);slow=.058;sound('bolt');S.taught=false;guard();if(S.broken==2)phase('stamp')}
+function expose(from){phase('exposed');S.taught=from;S.limit=from?4.6:3.35;impact(mirrors[S.side],700,cyan)}
+function birdFail(msg){hurt(msg);S.taught=false;guard()}
+function lessonNext(){S.index++;sound('click');if(S.index==2)expose(true);else phase('mimic')}
+function grounded(){return P.y>662}
+function birdStep(d){
+let k=S.phase,t=S.clock+=d,strict=G.q&&!S.broken,m=mirrors.findIndex((u,i)=>S.alive[i]&&near(P.x,u,111)),on=m>=0&&P.ground,jx=P.x;
+if(S.chips)S.chips.t+=d;S.eyeX=approach(S.eyeX,P.x+(P.x<800?201:-201),d*382);S.eyeY=491+sin(G.t*3)*12;
+if(k=='arrive'){S.hint='R-01   御令鸢   /   两只眼，在看不同的人';if(t>=1.58&&t-d<1.58){impact(800,365,gold,12);sound('bell')}if(t>=2)guard();return}
+let jumped=run(d,[[0,1600,743]],86,1514,354,852,1714);
+if(k=='guard'){S.hint=on?'W 示范两招  ·  让它照着你的动作攻击':!S.alive[0]?'去右侧金镜座  →':!S.alive[1]?'←  去左侧金镜座':'←  走到任意金镜座  →';
+if(on&&hit('w')){S.side=m;phase('learn');S.moves=[];S.index=0;S.taught=false;sound('hook');return}
+if(on&&!strict&&hit('k')){S.side=m;S.source=P.x;phase('reflect');S.limit=(S.broken?5.6:6.6)+(save.fish&&save.ticket?1.8:0);sound('hook');return}
+if(on&&jumped&&!strict){S.side=m;S.mark=jx;phase('dive');return}
+if(!strict&&t>7.4){S.hint='低刃来袭   ·   空格跳起或 I 盾';if(hit('i')&&!P.i){P.shield=1.3;P.i=4.5}if(t>9.1){if(grounded())hurt('低刃扫过');S.clock=0}}}
+if(k=='reflect'){let i=S.side;S.beam=1600-P.x;S.ok=near(S.beam,wings[i],has(5)?106:88);S.hint=S.ok?'翼心对准  ·  保持到放电'+(has(5)?' 或按 J':''):(S.beam>wings[i]?'按 D 右移':'按 A 左移')+'   ·   把光线对准翼心';
+if(hit('i')&&!P.i){P.shield=1.32;P.i=4.5}
+if(t>S.limit-2.12&&t<S.limit-1.04){S.hint='低刃预警   ·   空格跳起或 I 举盾';if(t+d>=S.limit-1.04&&grounded())hurt('低刃击中  /  重新对准')}
+if(t>=S.limit||has(5)&&hit('j')){if(S.ok)breakWing();else{notice('折光错位  ·  回金镜座再试');guard()}}}
+if(k=='dive'){S.hint='跑离起跳点  ·  诱它扑进镜座';if(t>=1.6){impact(S.mark,739);if(near(P.x,S.mark,155))birdFail('落爪命中  ·  起跳后向中间跑');else expose(false)}}
+if(k=='learn'){if(hit('w'))return guard();
+let list=S.moves,first=list[0];S.hint=!first?'空格示范起跳   /   K 示范冲刺':strict?(first.kind?'第二招  ·  空格起跳':'第二招  ·  K 冲刺'):'再示范一招  ·  空格或 K，可重复';
+if(jumped||hit('k')&&!P.dash){let kind=jumped?0:axis()||(P.x<800?1:-1);if(strict&&first&&!!kind==!!first.kind){notice('换一种动作，给另一只眼看');return}if(kind)dash(kind);
+list.push({kind,x:jx,high:!!kind&&G.onEcho&&!list.some(q=>q.kind)});sound('hook');if(list.length==2)phase('study')}}
+if(k=='study'){S.hint='它记住了顺序   /   看眼片，准备闪避';if(t>=.73)phase('mimic')}
+if(k=='mimic'){let a=S.moves[S.index];if(!a.kind){S.hint='落爪指向旧起点   ·   跑出红圈';if(t>=1.57){impact(a.x,744);if(near(P.x,a.x,151))birdFail('离旧起点再远一些');else lessonNext()}}
+else{let v=(t-1.22)/2.32,u=a.kind==1?mix(-160,1760,v):mix(1760,-160,v);S.sweep=u;S.hint=a.high?(t<.61?'它盯住了空中的 06':'高扫追牌   ·   留在地面'):'低扫 '+(a.kind>0?'向右 →':'向左 ←')+'  ·  刃尖接近时空格跳过';
+if(v>=0&&near(u,P.x,81)&&(a.high?P.y<668:grounded()))return birdFail(a.high?'高刃会追牌  ·  站在地面':'低刃贴地  ·  等刃靠近再跳');
+if(v>=1)lessonNext()}}
+if(k=='exposed'){S.hint='翼锁打开！   J 击碎压在镜座上的翼心';if(hit('j')||held('j')){P.flash=.15;return breakWing()}if(t>S.limit){notice('翼锁重扣，可重新诱扑或示范');guard()}}
+if(k=='stamp'){S.cx=approach(S.cx||800,1600-P.x,d*449);S.ok=near(S.cx,1193,92);S.hint=S.ok?'空格起跳  ·  让鸢扑向印台':'←  走到印台对面  ·  它会反着跟你';if(jumped&&S.ok)phase('print')}
+if(k=='print'){S.hint='御令鸢正在盖印';if(t>.82){impact(1193,699);phase('paper')}}
+if(k=='paper'){S.hint='E 翻看 06 封存令背面';if(hit('e'))initFinal()}}
+function wingY(i){return -58+47*sin(G.t*2.1+i*.5)}
+function bird(x,y,s=1){let t=S.clock,spread=S.phase=='arrive'?clip(t/1.58):1;
+at(x,y,0,s,s,()=>{for(let j of [0,1])at(0,0,0,j?1:-1,1,()=>{
+let active=S.alive[j],pin=j==S.side&&S.phase=='exposed',dy=pin?249:wingY(j);
+if(!active){rod(64,-14,157,-69,33);gear(146,-60,33,time);line([147,-68,172,-18,153,31,176,67+13*sin(time*4)],bronze[1],5);lamp(173,69,gold,6);return}
+at(55,0,1.29*(1-smooth(spread)),1,1,()=>{for(let i=5;i>=0;i--){let u=71+i*49,l=122+i*23,v=dy-16+abs(3-i)*13;
+at(u,v,.47-i*.178+.09*sin(G.t*2)+.81*(1-smooth(spread*1.45-i*.082)),1,1,()=>{plate([-25,-24,18,-38,39,5,29,l*.63,1,l+26,-22,l*.48],['#fffcd5','#d69139','#ae313d','#241630'],6);line([1,-14,11,l*.46,2,l+14],gold,4);line([-11,2,-5,l*.46,0,l],white,2);joint(0,0,18)})}
+rod(0,0,146,-121,41);rod(18,24,151,-95,20);rod(146,-121,298,dy,47);rod(133,-94,286,dy+31,17);joint(146,-121,34);gear(298,dy,63,G.t*.88,18,'#ae7446');lamp(298,dy,pin?green:gold,31);if(pin)ring(298,dy,69,green)})});
+plate([-118,-44,-82,-122,0,-62,80,-132,118,-43,68,65,0,116,-81,51],bronze,7);
+for(let i of [-1,1])at(0,0,0,i,1,()=>{plate([0,-35,58,-86,132,-71,82,-14,43,38,0,20],dark);poly([16,-19,94,-46,64,-9,21,5],red);lamp(51,-17,i<0&&G.onEcho?cyan:red,12);plate([9,-51,78,-153,96,-80,155,-121,124,-46,38,-22],bronze)});
+plate([-37,-68,0,-174,38,-64,0,-17],paint[0]);plate([-29,15,0,-12,34,18,0,127],bronze);poly([0,-4,23,22,0,114],gold);joint(0,-66,17)})}
+function drawBird(){city(true);deck(0,743,1600);let k=S.phase,t=S.clock,learn=['learn','study','mimic'].includes(k)||k=='exposed'&&S.taught,m=S.moves[S.index],x=k=='stamp'?S.cx||800:['print','paper'].includes(k)?1193:800,y=k=='arrive'?280+128*smooth(t/1.58):k=='print'?407+209*smooth(t/.82):k=='paper'?611:408;
+for(let i of [0,1]){let u=mirrors[i];if(!S.alive[i])continue;oval(u,745,113,21,ink,gold,6);ring(u,708,31,gold);stripe(u-108,756,216,13);if(!learn&&k=='guard')print('W 示范',u,794,18,gold)}
+if(G.onEcho&&!['stamp','print','paper'].includes(k)){let h=S.eyeX,v=S.eyeY;if(!learn||m?.high){line([x-50,y-17,h,v],cyan,2);let p=(time*1.47)%1;lamp(mix(x-50,h,p),mix(y-17,v,p),cyan)}}
+if(!learn)line([x+50,y-15,P.x,P.y-135],'#ffdd888a',2);
+bird(x,y,k=='arrive'?.78+.22*smooth(t/1.58):1);
+if(G.onEcho&&!['stamp','print','paper'].includes(k)){let u=S.eyeX,v=S.eyeY;fade(.56,()=>robot(u,v+37,1,.57,{},2));card(u,v-28,.79);if(m?.high&&k=='mimic'){line([x-48,y-13,u,v],cyan,3);ring(u,v,51,cyan)}}
+if(S.chips&&S.chips.t<.93){let v=S.chips.t,i=S.chips.side;fade(1-v,()=>{oval(wings[i],382,v*427,v*427,null,gold,8);for(let j=0;j<6;j++)at(wings[i]+(i?1:-1)*v*(135+j*102),382+v*v*713-v*(131+98*j),v*(4+j),1,1,()=>plate([-14,0,-9,-45,14,-13,0,54],bronze,2))})}
+if(k=='arrive'&&t>1.57)dot(x,y,(t-1.57)*1321,null,gold,6);
+if(k=='reflect'){let a=S.beam??P.x,f=S.ok?green:cyan;line([S.source,733,a,733,a,408+wingY(S.side)],f,6);ring(a,721,33,f);meter(560,166,480,12,t/S.limit)}
+if(k=='exposed'){ring(mirrors[S.side],706,74,green);meter(576,132,448,9,1-t/S.limit,green)}
+if(learn)for(let i of [0,1]){let q=S.moves[i],u=657+i*286;gear(u,186,71,time*(i?1:-1),17,i<S.index?green:'#ab713a');dot(u,186,52,ink,cyan,3);mid(!q?'待记录':!q.kind?'落爪':q.kind>0?'右扫 →':'← 左扫',u,186,21,i<S.index?green:q?gold:white)}
+if(k=='mimic'&&!m?.kind||k=='dive'){let u=m?.x??S.mark;target(u,739,t);if(t>1.14){let v=118+(t-1.14)*1244;poly([u-20,v-277,u+32,v-310,u+66,v-36,u,v+78],red,white);line([u-64,v-211,u-44,v+24],white,7)}}
+if(k=='mimic'&&m?.kind){let h=m.high?475:705,b=m.kind,u=S.sweep;if(t<1.22){box(0,h-31,1600,62,'#ff483760');for(let i=1;i<8;i++)arrows(i*200,h,.66*b,red)}else at(u,h,0,b,1,()=>{poly([-593,-27,22,-12,99,0,-151,23,-467,13],grad(-590,0,98,0,'#ff352600',red,white));line([-235,2,57,-3,99,0],white,6);oval(-55,0,118,45,null,red,7,-1.47,1.26);for(let i=0;i<12;i++)box(-rand(i+4)*232,39*sin(time*19+i),29,5,gold)})}
+if(k=='guard'&&t>7.4||k=='reflect'&&t>S.limit-2.12&&t<S.limit-1.04){box(0,685,1600,52,'#ff33264f');line([0,706,1600,706],red,5)}
+if(['stamp','print','paper'].includes(k)){ring(1193,717,50,S.ok?green:gold);ring(407,727,42,gold);if(k=='paper')print('06  /  封存令',1193,532,26)}
+showP(.94);particles()}
+function initFinal(){room('final');S.names=0;S.beat=0;S.chain=false;S.hold=0;S.allowed=G.q||save.rescue&&save.partner&&save.ticket}
+function finalStep(d){if(S.snap){S.snap+=d;if(S.snap>=.8&&S.snap-d<.8){impact(1056,481,gold,16);burst(1056,477,cyan,48,519);sound('bolt')}if(S.snap>1.84)finish(2);return}
+if(!S.chain){if(hit('e')&&!G.q)return finish(0);
+S.hold=clip(S.hold+(held('j')?d:-d*1.7),0,2.4);if(floor(S.hold*5)>S.names){S.names++;tone(256+S.names*33,.21)}if(S.hold>=2.4)return finish(1);
+if(hit('k')){if(S.allowed){S.chain=true;sound('bell')}else notice('还缺少实心标记  /  章选可回补')}}
+else{S.beat=(S.beat+d)%3.2;if(hit('k')){if(abs(S.beat-2.21)<=.49){S.snap=.001;sound('bell')}else{S.beat=0;notice('没对上  ·  等蓝圈缩到金环再 K')}}if(hit('s'))S.chain=false}}
+function drawFinal(){city(true);box(0,0,1600,900,'#090e20ab');chain(1056,0,1056,447-max(0,(S.snap||0)-.8)*310);chain(1056,526+max(0,(S.snap||0)-.8)*322,1056,900);if(!(S.snap>.8))ring(1056,481,78,gold);
+if(S.chain){if(S.snap)shark(-220+S.snap*1427,481,1.16,S.snap<.81?1:.09);else{ring(1056,481,78+abs(2.21-S.beat)*102,abs(S.beat-2.21)<=.49?green:cyan);print('两环重合时按 K  ·  咬断总链',568,464,30,gold);mid('S 返回',568,544,22)}particles();return}
+cut(105,106,691,666,'#f1e3bd',ink,26);txt('06     王室注销册    /    背面',161,175,28,'#85372a');txt('仍有 3 厢',150,265,68,ink);txt('“哥，名单里还有活人。”',160,343,26,ink);
+for(let i=0;i<12;i++)mid(['阿澜','叶帆','牧青','杜衡','罗宁','冬生','石砾','秋云','林满','阿伍','弥沙','陆潮信'][i],217+i%4*146,433+69*floor(i/4),27,i<S.names?'#008168':'#987f69');
+meter(165,642,552,15,S.hold/2.4,green);txt('按住 J   广播名单，重启水泵',165,705,26,ink);
+if(!G.q){print('E   带妹妹乘车离开',1192,221,26);['一章 · 接应救援车','二章 · 骑鲛破双闸','三章 · 带回旧票存根'].forEach((a,i)=>{let m=[save.rescue,save.partner,save.ticket][i];print((m?'◆  ':'◇  ')+a,1254,574+i*54,21,m?green:white)})}print(S.allowed?'K 敲钟呼唤吞钟鲛':'回补后可敲钟',1263,402,26,gold)}
+
+
+// 物理步调度
+function tick(d){if(paused||G.dead){if(hit('r'))retry();else if(hit('home'))home();else if(hit('escape')&&!G.dead)pause(false);return}
+if(modal)return modalStep();if(hit('home'))return home();if(G.scene=='home'){time+=d;G.t+=d;G.nt-=d;return homeStep()}
+if(G.scene=='result'){time+=d;return resultStep()}
+if(hit('escape'))return pause(true);
+if(slow>0){slow-=d;d*=.38}time+=d;G.t+=d;G.total+=d;G.nt-=d;shake=max(0,shake-d*29);
+for(let f of fx){f.x+=f.vx*d;f.y+=f.vy*d;f.vy+=820*d;f.t-=d}fx=fx.filter(f=>f.t>0);cool(d);
+switch(G.scene){case 'port':portStep(d);break;case 'giant':giantStep(d);break;case 'lift':liftStep(d);break;case 'sub':case 'lab':subStep(d);break;case 'shark':sharkStep(d);break;case 'gate':gateStep(d);break;case 'route':routeStep(d);break;case 'coils':coilsStep(d);break;case 'bird':birdStep(d);break;case 'final':finalStep(d);break;default:stationStep(d)}}
+
+// 调查、章选和画面合成
+const story=[
+['雷塔为霆湾供电。海水灌进东港，王室宣告全员撤离。','岸防巨械却转过炮口，瞄准了最后一艘船。','七号检修员，让白鹭号出港。'],
+['三短一长。有人在敲白鹭号的船底。','“哥，井下还有三厢人。” 是妹妹阿澜的声音。','可她的工牌，明明已经交回王城。'],
+['王城每亮一盏灯，井下就停一台泵。','矿工已经上车，雷塔却把他们标成了敌军。','护送末班车，去旧站查一次签退记录。']],
+clues=['翼片的切口藏着第二根火线。跳起后还能点一次火。','这张单程票被打了两个孔。王城旧站还留着存根。','阀芯接入磁轨。吊厢转向时可以用磁力止摆。','铜鼓里封着一段恒长钢索。松手也能保住高度。','王徽能让一次漏电被认作王室检修。','哨音能命令雷塔立刻放电。'],
+modInfo=['原装关节与东港检修炮。','东港冲刺间隔 1.09 秒，切断身边巡逻机。','东港盾冷却 4.5 秒，精准弹反窗口 0.74 秒。','按住空格滑翔，更容易挂住巨械摆臂。','暗渠内面向锁按 J 释放鱼雷。'],
+outro=[['车门合上。阿澜摘下湿透的手套。','末班车驶过亮着灯的王城。','广播里，九个人仍然没有名字。','她把一张打了两个孔的单程票递给你。'],['扩音器里，阿澜念出了第一个名字。','紧接着是第二个，第三个。','一盏盏宫灯暗了下去，井下的泵重新转动。','整个王城都听见了水退的声音。'],['铜钟响了。水下传回三短一长。','鲛咬断总链，井水顺着敞开的闸门奔向海湾。','阿澜把工牌还给每个活着的人。','最后一个离港的，是第一次自由的吞钟鲛。']];
+function relic(i,x,y,menu=false){at(x,y,0,1,1,()=>{if(!menu){glow(0,0,82,gold);ring(0,0,47);print('E 调查',0,76,18,gold)}
+if(i==0){plate([-36,23,-17,-12,41,-35,21,6,-22,29],paint[0]);line([-26,19,24,-17],cyan,5);riv(-16,13,6)}
+if(i==1){at(0,0,-.18,.77,.77,()=>{card(0,0);dot(33,-16,6,ink)})}
+if(i==2){gear(0,0,32,time/2,13,'#aa563a');line([-31,-21,35,22],white,6)}
+if(i==3){for(let a of [-25,25])dot(a,0,25,bronze[1],ink);for(let j=0;j<11;j++)box(-25+j*5,-21,4,42,j%2?gold:'#c77034')}
+if(i==4)plate([-36,-26,-16,-7,0,-33,17,-7,37,-26,29,18,0,31,-26,17],bronze);
+if(i==5){joint(-15,0,25);plate([-5,-17,40,-31,36,-7,-2,9],bronze)}})}
+function proof(x,y){cut(x,y,329,98,'#092037',gold,13);card(x+65,y+49,.95);txt('06   矿车工牌',x+129,y+30,22);txt('旧站可改签',x+129,y+68,24,gold)}
+function investigate(i){overlay('wave',i);modal.delta=has(i)?0:[-2,3,2,-3,4,-4][i]}
+function modalStep(){let a=modal,i=a.id;if(hit('escape')){modal=null;clearKeys();return}
+if(a.name=='wave'){if(a.delta&&dir()){a.delta=(a.delta+dir()+16)%11-5;tone(321+37*a.delta);if(!a.delta){sound('click');save.items|=1<<i;if(save.items==63)save.colors|=16;write()}}if(hit('enter')&&!a.delta){modal=null;clearKeys()}}
+else if(hit('e')){if(!a.page++){if(a.name=='cabin'){G.cabin=true;save.explore|=2}else save.explore|=1;write();sound('bell')}else{modal=null;clearKeys()}}}
+function drawModal(){let a=modal,i=a.id;box(0,0,1600,900,'#010815cd');cut(223,134,1154,631,'#0c2032','#5d8293',27);stripe(255,162,130,15);
+if(a.name=='wave'){txt('物证 0'+(i+1)+'   /   '+items[i],312,238,36);relic(i,1228,239,true);
+for(let j=-5;j<=5;j++){let x=800+j*84;box(x,304,1,215,'#30425b');mid((j>0?'+':'')+j,x,550,18,j==a.delta?gold:white)}
+for(let v of [0,a.delta]){let b=[];for(let j=-444;j<=444;j+=3){let x=j-v*84;b.push(800+j,411+(sin(x*.06)*76+cos(x*.13)*24)*Math.exp(-x*x/28700))}line(b,b.length&&v==0?cyan:gold,v?4:7)}
+if(!a.delta){mid(clues[i],800,614,24);mid('解锁  /  '+rewards[i]+'      Enter 返回',800,695,27,green)}
+else mid('A  D    平移金色波形，与蓝线重合     /     Esc 离开',800,672,25,gold)}
+else{let h=a.name=='cabin';txt(h?'H-09    /    驾驶舱':'06    /    地下军械库',304,235,34,gold);
+if(h){cut(398,322,325,311,ink,cyan);plate([473,519,463,385,494,352,578,352,623,522,673,549,650,585,498,584],dark);bars(497,303,floor(time/.42)%5);pipe([438,536,438,583,485,595])}
+else{for(let j=0;j<4;j++){gear(433,330+j*85,44,time*.6);pipe([478,328+j*85,642,328+j*85],22)}card(586,450,2)}
+txt(h?(a.page?'“哥，别打驾驶舱。是我。”':'里面没有驾驶员。'):(a.page?'签字人竟是 H-09。':'阿澜，已登记死亡。'),768,406,31);txt(h?(a.page?'“去听白鹭号船底的声音。”':'耳机里传来三短一长。'):(a.page?'一台机器，替王室签了字。':'注销时间比海水灌入早了四小时。'),768,481,23);mid(a.page?'E 返回':h?'E 接通阿澜':'E 查看背面',800,681,25,cyan)}}
+function openShop(type){shop={type,i:type?save.mod:save.color};clearKeys();sound('hook')}
+function buy(){let {i,type}=shop,k=type?'mod':'color',m=k+'s',price=(type?[0,40,50,60,0]:[0,80,140,200,0])[i];if(!(save[m]>>i&1)){
+if(i==4)return notice(type?'巡灯暗渠  /  熄灯进入左下管道':'集齐六件物证');if(save.coins<price)return notice('还差 '+(price-save.coins)+' 金币');save.coins-=price;save[m]|=1<<i}save[k]=i;write();sound('click');notice('已装配  /  '+(type?mods:skins)[i])}
+function homeStep(){if(shop){if(hit('escape')||tap(68,773,245,98)){shop=null;return}shop.i=(shop.i+dir()+5)%5;for(let i=0;i<5;i++)if(tap(91,257+i*83,633,73))shop.i=i;if(ok()||tap(1054,780,451,84))buy();return}
+if(hit('q')||tap(795,109,723,114))return start(1,true);
+if(hit('w')||tap(666,0,267,88))return openShop(1);if(hit('b')||tap(1234,0,304,88))return openShop(0);
+for(let i=0;i<2;i++)if(hit(String(i+1))||tap(85+311*i,558,293,101))return investigate(selected*2+i);
+let n=clip(selected+dir(),0,2);for(let i=0;i<3;i++)if(tap(70+i*302,769,289,109))n=i;
+if(!n||save.wins[n-1])selected=n;else notice('先完成「'+titles[n-1]+'」');if(ok()||tap(1054,780,451,84))start()}
+function topBar(){box(0,0,1600,88,'#071321f7');box(0,86,1600,2,'#445666');at(100,45,0,.68,.68,()=>{gear(0,0,40,time*.18,16,'#ae7832');poly([-40,-22,-18,-6,0,-34,18,-6,40,-22,22,20,0,34,-22,20],gold,ink);poly([-10,-5,13,-10,4,14],ink)});txt('霆湾工业王国   /   港区检修科',153,46,25);txt('W   改装台',727,45,23,cyan);joint(1034,43,18);txt(String(save.coins).padStart(4,'0'),1067,45,26,gold);txt('B   涂装机库',1329,45,24)}
+function button(label){cut(1054,780,451,84,gold,null,17);mid(label,1269,821,27,ink,399);arrows(1463,822,.34,ink)}
+function drawHome(){port(0,true);box(0,0,1140,752,grad(0,0,1086,0,'#06121ff9','#081829ed','#061527d7','#0a1a2b00'));
+let col=shop&&!shop.type?shop.i:save.color,mod=shop?.type?shop.i:save.mod;
+glow(1210,604,292,cyan,.24);robot(1210,707,1,1.55,{},col,mod);box(0,752,1600,148,ink);box(0,752,1600,3,'#8b9da5');topBar();
+if(shop){let {type,i}=shop;txt(type?'战斗改装':'涂装机库',88,173,61);for(let j=0;j<5;j++){let y=257+j*83,owned=save[type?'mods':'colors']>>j&1,sel=save[type?'mod':'color']==j;cut(91,y,633,71,i==j?gold:'#12283b',i==j?white:'#426076');txt('0'+(j+1)+'     '+(type?mods:skins)[j],116,y+34,25,i==j?ink:white);txt(sel?'已装配':owned?'已拥有':j==4?'调查解锁':(type?[0,40,50,60]:[0,80,140,200])[j]+' 金币',682,y+34,21,i==j?ink:cyan,'right')}
+txt(type?modInfo[i]:'涂装与战斗改装可以同时装配。',94,709,23);txt('Esc   返回      A  D   预览',96,823,24);button('Enter    购买并装配');return}
+at(100,193,-.036,1.08,1,()=>{c.save();c.transform(1,0,-.17,1,0,0);txt('逆 雷',0,2,102,ink,'left',1000);txt('逆 雷',-4,-5,102,white,'left',1000);poly([131,-73,98,-2,120,-5,95,66,152,-19,128,-15,153,-73],gold,ink,3);c.restore();line([-6,59,238,59],gold,6)});
+txt('港区救援行动',404,184,34,gold);txt('K–07    /    HEAVY REPAIR UNIT',405,228,17,white);
+txt('第'+['一','二','三'][selected]+'章    /    '+places[selected],85,300,23,cyan);txt(titles[selected],81,363,52);for(let i=0;i<3;i++)txt(story[selected][i],85,427+40*i,24,white);
+for(let i=0;i<2;i++){let x=85+i*311,n=selected*2+i;cut(x,558,293,101,'#102539e8',has(n)?green:'#486679',12);relic(n,x+64,607,true);txt((i+1)+'   '+items[n],x+124,592,21);txt(has(n)?'已解析':'调查物证  ›',x+124,628,18,has(n)?green:gold)}
+txt(save.ends?'结局    '+endings.map((e,i)=>(save.ends>>i&1?'◆ ':'◇ ')+e).join('     '):'行动档案    /    '+items.filter((_,i)=>has(i)).length+' 件物证      '+medals.filter((_,i)=>save.medals>>i&1).length+' 枚勋章',85,709,19,'#bfdae3');
+for(let i=0;i<3;i++){let x=70+i*302,y=770,on=i==selected,locked=i&&!save.wins[i-1];cut(x,y,286,105,on?'#163b4c':'#101f30',on?cyan:'#334558');txt('0'+(i+1)+'    '+titles[i],x+21,y+34,24,on?cyan:white);txt(locked?places[i]+' · 完成第'+i+'章':places[i]+(save.wins[i]?'    ✓ 已完成':'    ›'),x+21,y+74,18,locked?'#97aab7':white)}
+button('Enter   完整战役 · '+titles[selected]);
+at(795,109,0,1,1,()=>{poly([22,0,723,0,723,84,693,114,0,114,0,22],gold,ink,4);poly([107,6,717,6,717,82,690,108,89,108],grad(98,0,702,108,'#0d2738','#12616b','#08253b'));mid('Q',50,55,56,ink);txt('精华行动',134,38,30);txt('约 2 分钟',302,39,22,gold);txt('末班车 / 骑鲛破闸，闯入王城',136,82,19);shark(506+sin(time*2)*4,59,.26,.12,true,-1);arrows(667+sin(time*4)*4,57,.4,gold)});
+if(save.badge&&selected==2)proof(777,247);print('K–07   /   '+mods[save.mod],1213,739,17,cyan)}
+function drawResult(){sunrise(0);if(G.q){box(745,517,855,33,ink);stripe(771,524,819,13);train(1453,513);if(G.cart){minecart(1135,636,1.18);for(let i of [-1,0,1])lamp(1137+i*61,571,gold,9)}
+if(G.ending==2){chain(1342,0,1342,165);chain(1389,227,1499,352)}else{pipe([1355,406,1355,195],14);for(let i=0;i<4;i++)dot(1355,195,(time*104+i*52)%208,null,gold,3)}
+shark(1317+sin(time)*42,789,.8,.05,true);
+box(0,0,912,900,grad(0,0,912,0,'#06131f','#081626fb','#091626ee','#08131f00'));
+txt('精华行动   /   末班车',82,91,28,gold);txt(endings[G.ending],80,179,64);txt(G.cart?'抵港 12 人':'抵港 9 人    /    井下 3 人',83,264,35,cyan);
+['与鲛同行','送达矿车','影子持牌','示范破翼'].forEach((s,i)=>{let a=[G.riding,G.cart,G.onEcho,G.lessons][i];txt((a?'◆ ':'◇ ')+s,85+(i%2)*245,348+floor(i/2)*69,25,a?green:'#9da9b5')});
+txt('用时   '+fmt(G.total),85,525,28);txt(G.cart?'下次上浮进快流，试试两道窄窗。':'下次下潜，循敲击声寻找三位矿工。',85,599,22);txt('本次行动不影响战役存档',85,685,20,cyan);txt('Enter   返回      R   再跑',85,779,26,gold);return}
+box(0,0,1600,900,grad(0,0,1400,0,'#08131f','#08131ff5','#091828c9','#15173642'));let n=G.chapter;
+txt('行动结算    /    '+titles[n],83,87,26,gold);txt([ '白鹭号驶离东港','三厢矿工已上岸',endings[G.ending]][n],76,173,62);let lines=n==2?outro[G.ending]:n?['阿澜用油布裹住那张旧票。',G.rideDone?G.cart?'矿车压下地秤，06 工牌弹了出来。':'两道锁都断了。它还跟着船。':'鲛顶着闸门，目送末班车远去。','吊运 '+fmt(G.liftTime)+'      骑行 '+fmt(G.rideTime),'全章 '+fmt(G.total)]:['港灯从东往西，逐排亮了起来。','船底传来三短一长的敲击声。','船长翻出一张 06 号单程票。','“单程票，怎么会有两个孔？”'];
+lines.forEach((s,i)=>txt(s,85,265+i*46,25));txt('获得  +'+G.award+'       余额  '+save.coins,87,498,32,gold);G.marks.forEach((a,i)=>txt((a?'◆ ':'◇ ')+medals[n*2+i],88+315*i,575,25,a?green:white));if(n==1&&save.badge)proof(883,454);if(!n){at(1171,427,-.19,3.2,3.2,()=>{card(0,0);dot(35,-14,6,ink)});print('东港   ›   王城   /   单程',1173,612,24,gold)}if(n==2)shark(1317,716,.77,.08,true);
+if(n==1)txt('快流最佳  '+(save.fast?fmt(save.fast):'—')+'     押运最佳  '+(save.escort?fmt(save.escort):'—'),86,651,21,cyan);cut(77,739,523,91,gold);mid('Enter   '+(n==2?'返回章选':'下一章   ›   '+titles[n+1]),337,785,27,ink);txt('B   机库       R   再战       Home   章选',663,783,23)}
+function hud(){let k=G.scene,port=k=='port'||k=='giant',label=({port:'东港铁桥',giant:'H-09  岸防巨械',lift:'吊运矿工',sub:['双鳃泵房','巡灯暗渠','沉没听筒'][S.i],lab:'折光实验室',shark:'C-12  吞钟鲛',gate:S.last?'二号闸锁':'一号闸锁',route:G.route||'分岔水道',coils:'末班列车',dual:'双钟站台',reverse:'倒钟厅',ticket:'旧站检票',bridge:'末班盲区',bird:'R-01  御令鸢'})[k]||'';
+let bar=({port:'A D 移动     空格 跳跃     J 射击     K 冲刺     L 追踪弹     U 螳刃     I 鲸盾',giant:'A D 移动     空格 跳跃     K 挂扣 / 冲刺      J 射击     U 螳刃     I 鲸盾',lift:(S.n==2&&!S.chosen?'A D 移动    E 监听    K 选择三短一长':'A D 移动     K 接 / 送厢     空格 收绳 · 松开下放')+(has(2)?'      J 刹车':'')+(has(3)?'      W 定高':''),sub:'A D 潜航     空格 上浮     S 下潜     K 灯光     E 声呐 / 调查'+(save.mod==4?'     J 鱼雷':''),lab:'A D 潜航     空格 上浮     S 下潜     E 调查',shark:['free','call','mount'].includes(S.phase)?'A D 移动      K 回应 / 扣环'+(G.q?'':'       E 随队撤离'):'A D 拖钟     空格 提钟 · 松开下放      K 敲响 / 抓封条',coils:'A D 移动     K 线圈留影'+(has(4)?'     I 护车':'')+(has(5)?'     J 放电':''),bird:S.phase=='learn'||G.q&&!S.broken?'A D 移动     W 开始 / 中断示范     空格 跳跃     K 冲刺     J 破翼':'A D 移动     W 示范     镜座上 K 折光 / 空格 诱扑     I 盾     J 破翼'})[k];
+if(k=='gate'||k=='route')bar='A D 调速     空格 上浮     S 下潜      按住 J 蓄力 · 松开冲撞'+(G.q?'':'      E 撤离');
+bar=bar||'A D 移动     空格 跳跃     K 记录 / 回放     S 抹除     E 操作'+(k=='bridge'&&save.badge?'     W 改签':k=='ticket'&&!S.punch?'     B 略过':'');
+if(k!='final'){let high=k=='giant'&&P.y<331||k=='gate'&&S.sy<383;box(0,0,1600,high?53:99,'#071420f7');txt(label,46,high?27:49,25,gold);mid(S.hint||label,806,high?27:49,27,white,961);
+if(['gate','route'].includes(k))txt(fmt(G.rideTime),1554,high?26:49,27,cyan,'right');else{for(let i=0;i<6;i++)cut(1357+i*32,high?19:41,28,17,i<P.hp?cyan:'#465568',null,4);if(port&&!high)txt('K '+(P.k?P.k.toFixed(1):'就绪')+'   I '+(P.i?P.i.toFixed(1):'就绪'),1550,78,17,gold,'right')}
+box(0,809,1600,91,'#071421f5');box(0,810,1600,2,'#527486');mid(bar,747,855,22,white,1329);txt(mute?'M 静音中':'Esc 暂停',1544,855,18,cyan,'right')}
+}
+function draw(){c=ctx;c.setTransform(1.2,0,0,1.2,0,0);c.lineJoin='round';c.lineCap='round';box(0,0,1600,900,ink);let k=G.scene;
+if(k=='home')drawHome();else if(k=='result')drawResult();else{
+at(shake*sin(time*122),shake*cos(time*71),0,1,1,()=>{switch(k){case 'port':case 'giant':drawPort();break;case 'lift':drawLift();break;case 'sub':case 'lab':drawSub();break;case 'shark':drawShark();break;case 'gate':drawGate();break;case 'route':drawRoute();break;case 'bird':drawBird();break;case 'final':drawFinal();break;default:drawStation()}});hud()}
+if(G.nt>0&&!modal)print(G.note,800,k=='home'?704:k=='giant'&&P.y<361?777:132,22,gold);
+if(nosave)print('本地存档不可用  /  仅本次有效',801,742,18,red);
+if(modal)drawModal();
+if(paused||G.dead){box(0,0,1600,900,'#030914cb');cut(373,265,854,367,ink,gold);mid(G.dead?'机体停转':'行动暂停',800,366,47,gold);mid('R    重试当前房间       Home    章选',800,477,27);mid(G.dead?'检修完成后可再次出发':'Esc 继续     M 静音',800,552,22,cyan)}}
+requestAnimationFrame(frame);
+</script></html>

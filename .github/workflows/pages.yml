@@ -26,6 +26,10 @@ jobs:
           echo "59076bf8e22c8e28c81ebdcea8d7701145ec072c5a11359fe6cd747c09150efa  www/yudu/play.mp4" | sha256sum --check
           cat media/shadow-fair.[0-9][0-9] > www/shadow-fair/play.mp4
           echo "8111748fa2e2902ecfdc11fef7d52cdc9bb1922ebc74e121e2f85d8436d8f8dc  www/shadow-fair/play.mp4" | sha256sum --check
+      - name: Restore White Falls gameplay
+        run: |
+          cat media/whitefall.[0-9][0-9] > www/yudu-whitefall/play.mp4
+          echo "c2cc7bf606afa68582c2a54df5004ac80a940f3e6ef7bdce050ff663e22b3444  www/yudu-whitefall/play.mp4" | sha256sum --check
       - uses: actions/upload-pages-artifact@v4
         with:
           path: www

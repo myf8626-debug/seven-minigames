@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>雨渡 · 送阿川回西岸 ｜ 白瀑修复版实机</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a171a;color:#f3ead5;font:16px/1.55 system-ui,'Microsoft Yahei',sans-serif}
+main{max-width:1280px;margin:auto;padding:clamp(12px,3vw,40px)}
+header,footer{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:7px 20px}
+header{margin-bottom:15px}h1{font:600 clamp(22px,3.8vw,36px)/1.5 SimSun,serif;letter-spacing:.08em;margin:0}h1 span{font-size:.67em;color:#dbc493}
+small,footer{color:#a9bcb9;font-size:14px}video{width:100%;max-height:73vh;aspect-ratio:16/9;display:block;background:black}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));margin:17px 0;gap:3px}
+button{cursor:pointer;text-align:left;font:inherit;font-size:14px;padding:11px;border:none;background:#122629;color:#d3e1dc}
+button:hover,button[aria-current=true]{background:#224044;color:#fff2cf}time{margin-right:.8em;font-variant-numeric:tabular-nums;color:#e5b770}
+a{color:#e5bd86}footer{padding-top:10px;border-top:1px solid #2a4344}
+@media(max-width:450px){nav{grid-template-columns:1fr 1fr}button{padding:8px 5px;font-size:13px}time{margin-right:.45em}}
+</style></head><body><main>
+<header><h1>雨渡 <span>· 送阿川回西岸</span></h1><small>白瀑修复版　/　高路实机　/　03:20</small></header>
+<video controls playsinline preload="metadata" poster="cover.jpg" aria-label="雨渡高路全程实机录像" src="play.mp4"></video>
+<nav aria-label="选择章节"><button type="button" data-at="0.0"><time>00:00</time>梁伯交绳</button><button type="button" data-at="12.6"><time>00:12</time>踏壁攀根</button><button type="button" data-at="30.77"><time>00:30</time>清理旧线</button><button type="button" data-at="39.39"><time>00:39</time>送环取轴</button><button type="button" data-at="68.82"><time>01:08</time>穿过关楼</button><button type="button" data-at="88.53"><time>01:28</time>拔刀守线</button><button type="button" data-at="94.34"><time>01:34</time>牵回新索</button><button type="button" data-at="136.28"><time>02:16</time>试渡东行</button><button type="button" data-at="152.84"><time>02:32</time>护送上筐</button><button type="button" data-at="165.42"><time>02:45</time>载人返航</button><button type="button" data-at="186.69"><time>03:06</time>接人回灯</button></nav>
+<footer><span>原速录像，使用游戏内置自动输入，保留游戏原声。点击章节可跳转。</span><a href="play.mp4">直接播放 MP4</a></footer>
+</main><script>
+const video=document.querySelector('video'),bs=Array.from(document.querySelectorAll('button'));
+function mark(){let active=bs.filter(b=>Number(b.dataset.at)<=video.currentTime+.03).pop();for(const b of bs)b.setAttribute('aria-current',b===active?'true':'false')}
+for(const b of bs)b.onclick=()=>{video.currentTime=Number(b.dataset.at);video.play().catch(()=>{})};
+video.ontimeupdate=mark;mark();
+</script></body></html>
